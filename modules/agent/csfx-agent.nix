@@ -166,7 +166,7 @@ in
       interfaces."wgmgmt0".allowedTCPPorts = [ cfg.agentPort ];
       interfaces."csfxrg+" = {
         allowedTCPPorts = [ 53 cfg.agentPort ];
-        allowedUDPPorts = [ 53 ];
+        allowedUDPPorts = [ 53 67 ];
       };
     };
 
