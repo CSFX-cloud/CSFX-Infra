@@ -355,6 +355,12 @@ in
 
     boot.kernelParams = [ "console=ttyS0,115200" "console=tty0" ];
 
+    console = {
+      packages = [ pkgs.terminus_font ];
+      font = "ter-v16n";
+      earlySetup = true;
+    };
+
     services.getty.autologinUser = "csfx-console";
     services.getty.helpLine = lib.mkForce "";
   };
