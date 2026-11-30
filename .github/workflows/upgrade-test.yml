@@ -37,7 +37,7 @@ jobs:
           tool-cache: true
           large-packages: false
 
-      - uses: DeterminateSystems/nix-installer-action@v17
+      - uses: DeterminateSystems/nix-installer-action@v23
         if: steps.previous.outputs.tag != ''
 
       - uses: DeterminateSystems/magic-nix-cache-action@v9
