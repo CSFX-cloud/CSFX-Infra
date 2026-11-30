@@ -40,7 +40,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v17
         if: steps.previous.outputs.tag != ''
 
-      - uses: DeterminateSystems/magic-nix-cache-action@v9
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
         if: steps.previous.outputs.tag != ''
         with:
           use-flakehub: false
