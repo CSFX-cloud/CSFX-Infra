@@ -12,39 +12,48 @@ let
   auditDir = "/var/log/csfx-openbao";
   agentConfig = "/var/lib/csfx-agent/config.json";
   clusterEnvFile = "/etc/csfx/cluster.env";
-  clusterCaCert = "/var/lib/csfx-cp/ca.crt";
-  clusterCaKey = "/var/lib/csfx-cp/ca.key";
+  clusterCa = "/etc/csfx/ca.crt";
+  legacyCaCert = "/var/lib/csfx-cp/ca.crt";
+  legacyCaKey = "/var/lib/csfx-cp/ca.key";
   sealKeyFile = "/etc/csfx/openbao-seal-key";
   initFile = "/etc/csfx/openbao-init.json";
   roleIdFile = "/etc/csfx/openbao-role-id";
   secretIdFile = "/etc/csfx/openbao-secret-id";
-  clientCertFile = "/etc/csfx/openbao-client.crt";
-  clientKeyFile = "/etc/csfx/openbao-client.key";
+  registryRoleIdFile = "/etc/csfx/openbao-registry-role-id";
+  registrySecretIdFile = "/etc/csfx/openbao-registry-secret-id";
+  peersFile = "/etc/csfx/openbao-peers";
+  clientCertificate = app: "/etc/csfx/openbao-${app}-client.crt";
+  clientKey = app: "/etc/csfx/openbao-${app}-client.key";
   initLockKey = "/csfx/openbao/init";
   patroniMemberPrefix = "/service/csfx/members/";
   etcdEndpoint = "http://127.0.0.1:2379";
   apiPort = 8200;
   clusterPort = 8201;
+  rootGenerationPort = 8202;
   meshCidr = "10.100.0.0/16";
   sealKeyId = "csfx-1";
   renewBeforeSeconds = 2592000;
+  zone = lib.attrByPath [ "services" "csfx-ingress" "localZone" ] "csfx.internal" config;
 
   bao = "${cfg.package}/bin/bao";
 
-  gatewayPolicy = pkgs.writeText "csfx-gateway.hcl" ''
-    path "csfx-kv/*" {
-      capabilities = ["create", "read", "update", "patch", "delete", "list"]
-    }
-    path "sys/policies/acl/csfx-vault-*" {
-      capabilities = ["create", "read", "update", "delete"]
-    }
-    path "auth/approle/role/csfx-vault-*" {
-      capabilities = ["create", "read", "update", "delete"]
-    }
-    path "auth/approle/role/csfx-vault-*/*" {
-      capabilities = ["create", "read", "update", "delete", "list"]
-    }
-  '';
+  pkiClient = import ./pki-client.nix {
+    inherit pkgs bao clusterCa tlsDir peersFile apiPort;
+  };
+
+  pki = import ./openbao-pki.nix {
+    inherit pkgs pkiClient zone meshCidr;
+    paths = {
+      inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealKeyFile roleIdFile secretIdFile
+        registryRoleIdFile registrySecretIdFile apiPort rootGenerationPort;
+      markerFile = "/etc/csfx/openbao-pki.applied";
+      bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
+      cpEnv = cp.envFile;
+      garageEnv = "/etc/csfx/garage.env";
+      superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
+      replicationPasswordFile = "/etc/csfx/patroni-replication-password";
+    };
+  };
 
   meshAddressScript = pkgs.writeShellScript "csfx-openbao-mesh-address" ''
     set -euo pipefail
@@ -58,16 +67,30 @@ let
     fi
   '';
 
-  issueCertificate = import ./issue-certificate.nix {
-    inherit pkgs renewBeforeSeconds;
-    caCert = clusterCaCert;
-    caKey = clusterCaKey;
-  };
+  serverNames = "openbao.csfx.invalid,localhost";
+
+  bootstrapCertificate = ''
+    bootstrap_certificate() {
+      if [ -s ${tlsDir}/server.crt ] \
+        && ${pkgs.openssl}/bin/openssl verify -CAfile ${tlsDir}/server.crt ${tlsDir}/server.crt > /dev/null 2>&1 \
+        && ${pkgs.openssl}/bin/openssl x509 -checkend 86400 -noout -in ${tlsDir}/server.crt > /dev/null 2>&1; then
+        return 0
+      fi
+      local ip_entries
+      ip_entries=$(printf '%s' "$ip_sans" | ${pkgs.gnused}/bin/sed 's/\([^,]*\)/IP:\1/g')
+      ${pkgs.openssl}/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+        -keyout ${tlsDir}/server.key -out ${tlsDir}/server.crt -subj "/CN=openbao.csfx.invalid" \
+        -addext "subjectAltName=DNS:openbao.csfx.invalid,DNS:localhost,$ip_entries" \
+        -addext "extendedKeyUsage=serverAuth,clientAuth" 2> /dev/null
+      echo "[WARN] openbao serves a bootstrap certificate until the cluster pki is configured"
+    }
+  '';
 
   prepareScript = pkgs.writeShellScript "csfx-openbao-prepare" ''
     set -euo pipefail
 
     umask 077
+    window="''${1:-86400}"
     node_name=$(${nodeName})
     mesh_ip=$(${meshAddressScript})
     vip=""
@@ -83,31 +106,47 @@ let
       advertise="127.0.0.1"
     fi
 
-    sans="IP:127.0.0.1,DNS:localhost,DNS:$node_name"
+    ip_sans="127.0.0.1"
     if [ -n "$mesh_ip" ]; then
-      sans="$sans,IP:$mesh_ip"
+      ip_sans="$ip_sans,$mesh_ip"
     fi
     if [ -n "$vip" ]; then
-      sans="$sans,IP:$vip"
+      ip_sans="$ip_sans,$vip"
     fi
 
-    ${issueCertificate}
+    ${pkiClient}
+    ${bootstrapCertificate}
 
     ${pkgs.coreutils}/bin/mkdir -p /etc/csfx
     if [ ! -s ${sealKeyFile} ]; then
       ${pkgs.openssl}/bin/openssl rand -base64 32 > ${sealKeyFile}
       echo "[INFO] seal key generated file=${sealKeyFile}"
     fi
-    for file in ${roleIdFile} ${secretIdFile}; do
+    for file in ${roleIdFile} ${secretIdFile} ${registryRoleIdFile} ${registrySecretIdFile} \
+      ${clientCertificate "gateway"} ${clientKey "gateway"} ${clientCertificate "registry"} ${clientKey "registry"}; do
       [ -e "$file" ] || ${pkgs.coreutils}/bin/install -m 0600 /dev/null "$file"
     done
+    if [ ! -s ${clusterCa} ] && [ -s ${legacyCaCert} ]; then
+      ${pkgs.coreutils}/bin/install -m 0644 ${legacyCaCert} ${clusterCa}
+    fi
 
     ${pkgs.coreutils}/bin/install -d -m 0700 -o ${user} -g ${user} ${stateDir} ${tlsDir}
     ${pkgs.coreutils}/bin/install -d -m 0700 -o ${user} -g ${user} ${auditDir}
 
-    ${pkgs.coreutils}/bin/install -m 0644 ${clusterCaCert} ${tlsDir}/ca.crt
-    issue server "$node_name" "$sans" ${tlsDir}/server.crt ${tlsDir}/server.key
-    issue gateway csfx-gateway "DNS:csfx-gateway" ${clientCertFile} ${clientKeyFile}
+    if [ -s ${clusterCa} ]; then
+      if pki_ensure openbao-server openbao.csfx.invalid "${serverNames}" "$ip_sans" 8760h \
+        ${tlsDir}/server.crt ${tlsDir}/server.key "$window"; then
+        :
+      elif [ $? -eq 2 ]; then
+        echo "[WARN] openbao server certificate could not be renewed"
+      fi
+    fi
+    if pki_verifies ${tlsDir}/server.crt; then
+      ${pkgs.coreutils}/bin/install -m 0644 ${clusterCa} ${tlsDir}/ca.crt
+    else
+      bootstrap_certificate
+      ${pkgs.coreutils}/bin/install -m 0644 ${tlsDir}/server.crt ${tlsDir}/ca.crt
+    fi
     ${pkgs.coreutils}/bin/chown ${user}:${user} ${tlsDir}/server.crt ${tlsDir}/server.key ${tlsDir}/ca.crt
 
     ${pkgs.coreutils}/bin/install -m 0400 -o ${user} -g ${user} /dev/null ${runDir}/seal-key
@@ -143,6 +182,16 @@ let
       tls_min_version = "tls13"
     }
 
+    listener "tcp" {
+      address = "127.0.0.1:${toString rootGenerationPort}"
+      tls_cert_file = "${tlsDir}/server.crt"
+      tls_key_file = "${tlsDir}/server.key"
+      tls_client_ca_file = "${tlsDir}/ca.crt"
+      tls_require_and_verify_client_cert = true
+      tls_min_version = "tls13"
+      disable_unauthed_generate_root_endpoints = false
+    }
+
     seal "static" {
       current_key_id = "${sealKeyId}"
       current_key = "file://${runDir}/seal-key"
@@ -164,6 +213,7 @@ let
       leader_ca_cert_file = "${tlsDir}/ca.crt"
       leader_client_cert_file = "${tlsDir}/server.crt"
       leader_client_key_file = "${tlsDir}/server.key"
+      leader_tls_servername = "openbao.csfx.invalid"
     }
     EOF
       done
@@ -179,12 +229,33 @@ let
       exit 0
     fi
 
+    umask 077
+    ${pkiClient}
+    ${pki.publishBundle}
+
     fingerprint() {
       ${pkgs.coreutils}/bin/sha256sum ${runDir}/config.hcl ${tlsDir}/server.crt | ${pkgs.coreutils}/bin/sha256sum
     }
 
     before=$(fingerprint)
-    ${prepareScript}
+    ${prepareScript} ${toString renewBeforeSeconds}
+    pki_retire ${legacyCaKey} ${tlsDir}/server.crt ${legacyCaCert} /etc/csfx/openbao-client.crt /etc/csfx/openbao-client.key \
+      /etc/csfx/openbao-client.crt.sans
+    for app in gateway registry; do
+      if pki_ensure client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h \
+        "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key" ${toString renewBeforeSeconds}; then
+        case "$app" in
+          gateway) ${pkgs.systemd}/bin/systemctl try-restart csfx-api-gateway.service ;;
+          registry) ${pkgs.systemd}/bin/systemctl try-restart csfx-registry.service ;;
+        esac
+      elif [ $? -eq 2 ]; then
+        echo "[WARN] openbao client certificate could not be renewed app=$app"
+      fi
+    done
+    if [ -s ${initFile} ] && bundle_changed; then
+      echo "[INFO] cluster bundle changed action=republish"
+      ${pkgs.systemd}/bin/systemctl restart --no-block csfx-openbao-init.service
+    fi
     if [ "$before" != "$(fingerprint)" ]; then
       echo "[INFO] openbao configuration changed action=restart"
       ${pkgs.systemd}/bin/systemctl restart csfx-openbao.service
@@ -198,6 +269,10 @@ let
     export BAO_CACERT="${tlsDir}/ca.crt"
     export BAO_CLIENT_CERT="${tlsDir}/server.crt"
     export BAO_CLIENT_KEY="${tlsDir}/server.key"
+    if ${pkgs.openssl}/bin/openssl x509 -noout -ext subjectAltName -in ${tlsDir}/server.crt 2> /dev/null \
+      | ${pkgs.gnugrep}/bin/grep -q 'DNS:openbao.csfx.invalid'; then
+      export BAO_TLS_SERVER_NAME="openbao.csfx.invalid"
+    fi
     umask 077
     node_name=$(${nodeName})
 
@@ -239,29 +314,8 @@ let
       echo "[INFO] openbao initialized recovery_shares=5 recovery_threshold=3"
     fi
 
-    if [ ! -s ${initFile} ] || [ -s ${roleIdFile} ]; then
-      exit 0
-    fi
-
     wait_until 60 initialized
-    BAO_TOKEN=$(${pkgs.jq}/bin/jq -r '.root_token' ${initFile})
-    export BAO_TOKEN
-    if ! ${bao} secrets list -format=json | ${pkgs.jq}/bin/jq -e '."csfx-kv/"' > /dev/null; then
-      ${bao} secrets enable -path=csfx-kv -version=2 kv
-    fi
-    if ! ${bao} auth list -format=json | ${pkgs.jq}/bin/jq -e '."approle/"' > /dev/null; then
-      ${bao} auth enable approle
-    fi
-    ${bao} policy write csfx-gateway ${gatewayPolicy}
-    ${bao} write auth/approle/role/csfx-gateway token_policies=csfx-gateway token_ttl=1h token_max_ttl=24h \
-      token_bound_cidrs=127.0.0.1/32,${meshCidr} secret_id_bound_cidrs=127.0.0.1/32,${meshCidr} secret_id_num_uses=0 secret_id_ttl=0
-    ${bao} read -field=role_id auth/approle/role/csfx-gateway/role-id > ${roleIdFile}
-    ${bao} write -f -field=secret_id auth/approle/role/csfx-gateway/secret-id > ${secretIdFile}
-    ${bao} token revoke -self
-    ${pkgs.jq}/bin/jq 'del(.root_token)' ${initFile} > ${initFile}.next
-    ${pkgs.coreutils}/bin/mv ${initFile}.next ${initFile}
-    echo "[INFO] openbao bootstrap complete mount=csfx-kv role=csfx-gateway"
-    ${pkgs.systemd}/bin/systemctl try-restart csfx-api-gateway.service
+    exec ${pki.setupScript}
   '';
 in
 {
@@ -273,9 +327,22 @@ in
       default = pkgs.openbao;
       description = "OpenBao package providing the bao binary";
     };
+
+    pkiClient = lib.mkOption {
+      type = lib.types.str;
+      default = pkiClient;
+      readOnly = true;
+      internal = true;
+      description = "Shell functions that log in with a node identity and request certificates from the services authority";
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = !(lib.hasSuffix "csfx.invalid" zone);
+      message = "the local zone must not end in csfx.invalid, that suffix names internal pki identities";
+    }];
+
     users = {
       groups.${user} = { };
       users.${user} = {
@@ -286,6 +353,8 @@ in
 
     networking.firewall.interfaces.wgmgmt0.allowedTCPPorts = [ apiPort clusterPort ];
 
+    environment.systemPackages = [ pki.rotateCommand ];
+
     systemd = {
       services = {
         csfx-openbao = {
@@ -294,6 +363,7 @@ in
           after = [ "network-online.target" "csfx-mount-data.service" "etcd.service" ];
           wants = [ "network-online.target" ];
           requires = [ "csfx-mount-data.service" ];
+          path = [ pkgs.bash ];
           unitConfig.ConditionPathExists = cp.controlPlaneConditions;
           serviceConfig = {
             User = user;
@@ -316,7 +386,7 @@ in
         };
 
         csfx-openbao-init = {
-          description = "CSFX OpenBao initialization and bootstrap";
+          description = "CSFX OpenBao initialization and cluster pki";
           wantedBy = [ "multi-user.target" ];
           path = [ pkgs.bash ];
           environment.HOME = runDir;
@@ -338,6 +408,8 @@ in
 
         csfx-openbao-reconcile = {
           description = "CSFX OpenBao configuration reconciliation";
+          path = [ pkgs.bash ];
+          environment.HOME = runDir;
           unitConfig.ConditionPathExists = cp.controlPlaneConditions;
           serviceConfig = {
             Type = "oneshot";
@@ -346,15 +418,26 @@ in
         };
 
         csfx-api-gateway = {
-          after = [ "csfx-openbao.service" ];
+          after = [ "csfx-openbao.service" "csfx-openbao-init.service" ];
           wants = [ "csfx-openbao.service" ];
           serviceConfig.LoadCredential = [
-            "openbao-ca:${clusterCaCert}"
-            "openbao-seal-key:${sealKeyFile}"
-            "openbao-client-certificate:${clientCertFile}"
-            "openbao-client-key:${clientKeyFile}"
+            "openbao-ca:${clusterCa}"
+            "openbao-client-certificate:${clientCertificate "gateway"}"
+            "openbao-client-key:${clientKey "gateway"}"
             "openbao-role-id:${roleIdFile}"
             "openbao-secret-id:${secretIdFile}"
+          ];
+        };
+
+        csfx-registry = {
+          after = [ "csfx-openbao.service" "csfx-openbao-init.service" ];
+          wants = [ "csfx-openbao.service" ];
+          serviceConfig.LoadCredential = [
+            "openbao-ca:${clusterCa}"
+            "openbao-client-certificate:${clientCertificate "registry"}"
+            "openbao-client-key:${clientKey "registry"}"
+            "openbao-role-id:${registryRoleIdFile}"
+            "openbao-secret-id:${registrySecretIdFile}"
           ];
         };
       };
