@@ -20,16 +20,14 @@ let
   superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
   restapiPasswordFile = "${runDir}/patroni-restapi-password";
   meshCidr = "10.100.0.0/16";
-  etcdPeerCaCert = "/etc/csfx/etcd-peer-ca.crt";
-  etcdPeerCaKey = "/etc/csfx/etcd-peer-ca.key";
+  clusterCa = "/etc/csfx/ca.crt";
+  legacyPeerCaCert = "/etc/csfx/etcd-peer-ca.crt";
+  legacyPeerCaKey = "/etc/csfx/etcd-peer-ca.key";
+  etcdPeerTrust = "/etc/csfx/etcd-peer-trust.pem";
+  servicesCa = "/etc/csfx/services-ca.pem";
   etcdPeerCert = "/etc/csfx/etcd-peer.crt";
   etcdPeerKey = "/etc/csfx/etcd-peer.key";
-  issueEtcdPeerCertificate = import ./issue-certificate.nix {
-    inherit pkgs;
-    caCert = etcdPeerCaCert;
-    caKey = etcdPeerCaKey;
-    renewBeforeSeconds = 2592000;
-  };
+  etcdPeerName = "etcd-peer.csfx.invalid";
   clusterEnvFile = "/etc/csfx/cluster.env";
   promoteMarker = "/etc/csfx/master-join-promote";
   keepalivedDir = "/run/csfx-keepalived";
@@ -130,30 +128,49 @@ let
     fi
 
     ${pkgs.coreutils}/bin/mkdir -p /etc/csfx
-    for placeholder in ${etcdPeerCaCert} ${etcdPeerCaKey}; do
-      [ -e "$placeholder" ] || ${pkgs.coreutils}/bin/install -m 0600 /dev/null "$placeholder"
+    ${config.services.csfx-openbao.pkiClient}
+
+    if [ -s ${clusterCa} ] && ! pki_issuers services ${servicesCa}; then
+      echo "[WARN] services authority could not be fetched, keeping the cached copy"
+    fi
+    trust_staging=$(${pkgs.coreutils}/bin/mktemp)
+    for anchor in ${servicesCa} ${legacyPeerCaCert}; do
+      if [ -s "$anchor" ]; then
+        ${pkgs.coreutils}/bin/cat "$anchor" >> "$trust_staging"
+      fi
     done
+    ${pkgs.coreutils}/bin/install -m 0644 "$trust_staging" ${etcdPeerTrust}
+    ${pkgs.coreutils}/bin/rm -f "$trust_staging"
+
+    peer_sans="127.0.0.1"
+    if [ "$advertise" != "127.0.0.1" ]; then
+      peer_sans="$peer_sans,$advertise"
+    fi
+    if [ -s ${clusterCa} ]; then
+      if pki_ensure etcd-peer ${etcdPeerName} ${etcdPeerName} "$peer_sans" 8760h ${etcdPeerCert} ${etcdPeerKey} 2592000; then
+        ${pkgs.coreutils}/bin/chown etcd:etcd ${etcdPeerCert} ${etcdPeerKey}
+      elif [ $? -eq 2 ]; then
+        echo "[WARN] etcd peer certificate could not be issued"
+      fi
+    fi
+    peer_usable=0
+    if [ -s ${etcdPeerCert} ] && [ -s ${etcdPeerTrust} ] \
+      && ${pkgs.openssl}/bin/openssl verify -partial_chain -CAfile ${etcdPeerTrust} -untrusted ${etcdPeerCert} ${etcdPeerCert} > /dev/null 2>&1; then
+      peer_usable=1
+    fi
+    pki_retire ${legacyPeerCaKey} ${etcdPeerCert}
 
     peer_scheme=http
     if [ -f ${joinEnvFile} ]; then
       if ${pkgs.gnugrep}/bin/grep -q '^ETCD_INITIAL_CLUSTER=.*https://' ${joinEnvFile}; then
         peer_scheme=https
       fi
-    elif [ -s ${etcdPeerCaCert} ] && [ -s ${etcdPeerCaKey} ]; then
+    elif [ "$peer_usable" = "1" ]; then
       peer_scheme=https
-    fi
-    if [ "$peer_scheme" = "https" ]; then
-      ${issueEtcdPeerCertificate}
-      peer_sans="IP:127.0.0.1"
-      if [ "$advertise" != "127.0.0.1" ]; then
-        peer_sans="$peer_sans,IP:$advertise"
-      fi
-      issue etcd-peer "$member_name" "$peer_sans" ${etcdPeerCert} ${etcdPeerKey}
-      ${pkgs.coreutils}/bin/chown etcd:etcd ${etcdPeerCert} ${etcdPeerKey}
     fi
 
     staging=$(${pkgs.coreutils}/bin/mktemp -d)
-    trap '${pkgs.coreutils}/bin/rm -rf "$staging"' EXIT
+    trap '${pkgs.coreutils}/bin/rm -rf "$staging"; pki_logout' EXIT
 
     cat > "$staging/etcd.env" <<EOF
     ETCD_NAME=$member_name
@@ -166,9 +183,13 @@ let
       cat >> "$staging/etcd.env" <<EOF
     ETCD_PEER_CERT_FILE=${etcdPeerCert}
     ETCD_PEER_KEY_FILE=${etcdPeerKey}
-    ETCD_PEER_TRUSTED_CA_FILE=${etcdPeerCaCert}
+    ETCD_PEER_TRUSTED_CA_FILE=${etcdPeerTrust}
     ETCD_PEER_CLIENT_CERT_AUTH=true
     EOF
+      if [ ! -e ${legacyPeerCaCert} ]; then
+        echo "ETCD_PEER_CERT_ALLOWED_CN=${etcdPeerName}" >> "$staging/etcd.env"
+      fi
+      ${pkgs.coreutils}/bin/sha256sum ${etcdPeerCert} ${etcdPeerTrust} > "$staging/etcd-peer.digest"
     fi
     if [ ! -f ${joinEnvFile} ]; then
       printf 'ETCD_INITIAL_CLUSTER=%s=%s://%s:%s\n' "$member_name" "$peer_scheme" "$advertise" "${toString etcdPeerPort}" >> "$staging/etcd.env"
@@ -477,13 +498,6 @@ in
           });
           after = [ "csfx-cluster-env.service" ];
           serviceConfig.EnvironmentFile = lib.mkAfter [ "-${clusterEnvFile}" ];
-          serviceConfig.LoadCredential = [
-            "garage-env:/etc/csfx/garage.env"
-            "patroni-superuser-password:/etc/csfx/patroni-superuser-password"
-            "patroni-replication-password:/etc/csfx/patroni-replication-password"
-            "etcd-peer-ca.crt:${etcdPeerCaCert}"
-            "etcd-peer-ca.key:${etcdPeerCaKey}"
-          ];
         };
 
         csfx-cluster-env = clusterUnit // {

@@ -166,7 +166,7 @@ let
     echo "[INFO] site environment written ip=$ip edge_host=$edge_host"
   '';
 
-  clusterCaCredential = "ca.crt:/var/lib/csfx-cp/ca.crt";
+  clusterCaCredential = "ca.crt:/etc/csfx/ca.crt";
 
   commonEnv = {
     DATABASE_URL = cfg.dbUrl;
@@ -449,6 +449,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = lib.attrByPath [ "services" "csfx-openbao" "enable" ] false config;
+      message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
+    }];
+
     networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort ];
 
     services = {
@@ -670,9 +675,7 @@ in
           description = "CSFX Registry";
           bin = registryBin;
           binName = "registry";
-          clusterCa = false;
           secrets = [ "DATABASE_URL" "CSFX_INTERNAL_TOKEN" ];
-          stateDirectory = "csfx-cp";
           extraEnv = {
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             API_GATEWAY_URL = "https://localhost:8000";
