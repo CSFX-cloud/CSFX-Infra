@@ -404,7 +404,8 @@ in
       };
       hardwareKeyRequired = lib.mkOption {
         type = lib.types.bool;
-        default = false;
+        default = lib.attrByPath [ "services" "csfx-agent" "sshHardwareKeyRequired" ] false config;
+        defaultText = lib.literalExpression "config.services.csfx-agent.sshHardwareKeyRequired";
         description = "Sign only FIDO hardware-backed SSH keys (sk-ssh-ed25519, sk-ecdsa-sha2-nistp256) for admin SSH certificates";
       };
     };
