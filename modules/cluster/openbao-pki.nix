@@ -22,7 +22,8 @@ let
       }
     }
   '' + issueCapability "csfx-pki-services/issue/gateway"
-  + issueCapability "csfx-pki-zones/issue/zone");
+  + issueCapability "csfx-pki-zones/issue/zone"
+  + issueCapability "csfx-ssh/sign/admin");
 
   registryPolicy = pkgs.writeText "csfx-registry.hcl" (''
     path "sys/policies/acl/csfx-vault-*" {
@@ -30,6 +31,9 @@ let
     }
     path "auth/approle/role/csfx-vault-*" {
       capabilities = ["create", "read", "update", "delete"]
+    }
+    path "csfx-ssh/config/ca" {
+      capabilities = ["read"]
     }
   '' + issueCapability "csfx-pki-agents/sign/agent"
   + issueCapability "csfx-pki-agents/sign/master"
@@ -55,6 +59,18 @@ let
   intermediateCase = builtins.concatStringsSep "\n" (map
     (entry: ''      ${entry.purpose}) printf '%s|%s' ${pkgs.lib.escapeShellArg entry.name} ${pkgs.lib.escapeShellArg entry.domains} ;;'')
     intermediates);
+
+  sshAdminRole = pkgs.writeText "csfx-ssh-admin.json" (builtins.toJSON {
+    key_type = "ca";
+    allow_user_certificates = true;
+    allow_host_certificates = false;
+    allowed_users = "*";
+    allow_user_key_ids = true;
+    allowed_extensions = "permit-pty";
+    default_extensions = { permit-pty = ""; };
+    ttl = "15m";
+    max_ttl = "15m";
+  });
 
   leaf = "key_type=ec key_bits=256 no_store=true use_csr_common_name=false use_csr_sans=false key_usage=DigitalSignature";
 
@@ -93,6 +109,17 @@ let
       done
       [ -n "$encoded" ] || { echo "[ERROR] recovery keys did not produce a root token" >&2; return 1; }
       printf '%s' "$encoded" | root_generation -decode=- -otp="$otp" -format=json | ${jq} -r '.token'
+    }
+
+    root_session() {
+      [ -s ${paths.initFile} ] || { echo "[ERROR] recovery keys are not on this node file=${paths.initFile}" >&2; exit 78; }
+      PKI_ADDR="https://127.0.0.1:${toString paths.apiPort}"
+      PKI_CA=${paths.tlsDir}/ca.crt
+      PKI_CERT=${paths.tlsDir}/server.crt
+      PKI_KEY=${paths.tlsDir}/server.key
+      pki_local_server_name
+      openbao_active || { echo "[ERROR] run $1 on the active openbao node" >&2; exit 69; }
+      PKI_TOKEN=$(root_token)
     }
 
     has_issuer() {
@@ -221,6 +248,7 @@ let
     for purpose in agents services zones tickets; do
       enable_mount "csfx-pki-$purpose" pki -max-lease-ttl=43800h
     done
+    enable_mount csfx-ssh ssh
     enable_auth approle
     enable_auth cert
 
@@ -260,6 +288,10 @@ let
       allow_wildcard_certificates=true allow_localhost=false allow_ip_sans=false server_flag=true client_flag=false max_ttl=2160h > /dev/null
     pki_bao write csfx-pki-tickets/roles/signer ${leaf} allowed_domains=signer.tickets.csfx.invalid allow_bare_domains=true \
       allow_subdomains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=48h > /dev/null
+
+    pki_bao read csfx-ssh/config/ca > /dev/null 2>&1 \
+      || pki_bao write csfx-ssh/config/ca generate_signing_key=true key_type=ssh-ed25519 > /dev/null
+    pki_bao write csfx-ssh/roles/admin @${sshAdminRole} > /dev/null
 
     pki_bao policy write csfx-gateway ${gatewayPolicy} > /dev/null
     pki_bao policy write csfx-registry ${registryPolicy} > /dev/null
@@ -315,21 +347,32 @@ let
 
     purpose="''${1:-}"
     intermediate_identity "$purpose" > /dev/null || { echo "usage: csfx-pki-rotate agents|services|zones|tickets" >&2; exit 64; }
-    [ -s ${paths.initFile} ] || { echo "[ERROR] recovery keys are not on this node file=${paths.initFile}" >&2; exit 78; }
-
-    PKI_ADDR="https://127.0.0.1:${toString paths.apiPort}"
-    PKI_CA=${paths.tlsDir}/ca.crt
-    PKI_CERT=${paths.tlsDir}/server.crt
-    PKI_KEY=${paths.tlsDir}/server.key
-    pki_local_server_name
-    openbao_active || { echo "[ERROR] run csfx-pki-rotate on the active openbao node" >&2; exit 69; }
-    PKI_TOKEN=$(root_token)
+    root_session csfx-pki-rotate
     trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
     create_intermediate "$purpose"
     pki_bao token revoke -self > /dev/null
     trap - EXIT
   '';
+
+  sshSignCommand = pkgs.writeShellScriptBin "csfx-ssh-sign" ''
+    set -euo pipefail
+    umask 077
+
+    ${pkiClient}
+    ${rootToken}
+
+    public_key="''${1:-}"
+    agent_id="''${2:-}"
+    [ -s "$public_key" ] && [ -n "$agent_id" ] || { echo "usage: csfx-ssh-sign <public-key-file> <agent-id>" >&2; exit 64; }
+    root_session csfx-ssh-sign
+    trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
+    pki_bao write -field=signed_key csfx-ssh/sign/admin public_key=@"$public_key" \
+      valid_principals="node-$agent_id" key_id="break-glass:$agent_id" cert_type=user ttl=15m
+    ${pkgs.util-linux}/bin/logger -t csfx-audit "event=ssh.certificate.break_glass agent_id=$agent_id"
+    pki_bao token revoke -self > /dev/null
+    trap - EXIT
+  '';
 in
 {
-  inherit setupScript rotateCommand publishBundle;
+  inherit setupScript rotateCommand sshSignCommand publishBundle;
 }

@@ -96,7 +96,7 @@ in
     enableSsh = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Configure sshd AuthorizedKeysCommand to fetch authorized keys from the CSFX gateway";
+      description = "Run sshd for the csfx user, trusting only short-lived certificates from the cluster OpenBao SSH CA that name this node";
     };
 
     enableFirecracker = lib.mkOption {
@@ -345,12 +345,13 @@ in
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
         AllowUsers = [ "csfx" ];
-        AuthorizedKeysCommand = "/run/wrappers/bin/csfx-authorized-keys --authorized-keys %u";
-        AuthorizedKeysCommandUser = "csfx-agent";
+        TrustedUserCAKeys = "/var/lib/csfx-agent/ssh-user-ca.pub";
+        AuthorizedPrincipalsCommand = "/run/wrappers/bin/csfx-ssh-principals --ssh-principals %u";
+        AuthorizedPrincipalsCommandUser = "csfx-agent";
       };
     };
 
-    security.wrappers.csfx-authorized-keys = lib.mkIf cfg.enableSsh {
+    security.wrappers.csfx-ssh-principals = lib.mkIf cfg.enableSsh {
       source = "${agentBin}/bin/csfx-agent";
       owner = "root";
       group = "root";

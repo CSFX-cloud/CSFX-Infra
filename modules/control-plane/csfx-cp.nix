@@ -396,6 +396,19 @@ in
       };
     };
 
+    ssh = {
+      approvalRequired = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Hold every admin SSH certificate until a second admin approves it. Needs at least two admins with system management permission";
+      };
+      hardwareKeyRequired = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Sign only FIDO hardware-backed SSH keys (sk-ssh-ed25519, sk-ecdsa-sha2-nistp256) for admin SSH certificates";
+      };
+    };
+
     workerMarker = lib.mkOption {
       type = lib.types.str;
       default = "/etc/csfx/worker";
@@ -639,6 +652,8 @@ in
             REGISTRY_SERVICE_URL = "http://localhost:8001";
             GARAGE_INTERNAL_HOST = "127.0.0.1";
             RELEASE_BASE_URL = cfg.updater.releaseBaseUrl;
+            CSFX_SSH_APPROVAL_REQUIRED = lib.boolToString cfg.ssh.approvalRequired;
+            CSFX_SSH_HARDWARE_KEY_REQUIRED = lib.boolToString cfg.ssh.hardwareKeyRequired;
           } // lib.optionalAttrs hasSiteBuilder {
             SITE_BUILDER_URL = "http://localhost:${toString siteBuilderPort}";
           } // lib.optionalAttrs hasDashboard { APP_URL = dashboardUrl; };
