@@ -363,7 +363,8 @@ let
 
     public_key="''${1:-}"
     agent_id="''${2:-}"
-    [ -s "$public_key" ] && [ -n "$agent_id" ] || { echo "usage: csfx-ssh-sign <public-key-file> <agent-id>" >&2; exit 64; }
+    [ -s "$public_key" ] && [[ "$agent_id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+      || { echo "usage: csfx-ssh-sign <public-key-file> <agent-id>" >&2; exit 64; }
     root_session csfx-ssh-sign
     trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
     pki_bao write -field=signed_key csfx-ssh/sign/admin public_key=@"$public_key" \
