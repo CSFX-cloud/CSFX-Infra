@@ -219,24 +219,19 @@ in
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ${lib.optionalString cfg.enableFirecracker ''
-          if ((action.id == "org.freedesktop.systemd1.manage-units" ||
-               action.id == "org.freedesktop.systemd1.manage-unit-files") &&
-              action.lookup("unit") != null &&
-              action.lookup("unit").indexOf("csfx-jailer-") == 0 &&
+          var vmmUnit = /^csfx-vmm-(${lib.concatStringsSep "|" vmmKinds})@[A-Za-z0-9-]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              vmmUnit.test(action.lookup("unit") || "") &&
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ''}
-          ${lib.optionalString cfg.enableQemu ''
-          if ((action.id == "org.freedesktop.systemd1.manage-units" ||
-               action.id == "org.freedesktop.systemd1.manage-unit-files") &&
-              action.lookup("unit") != null &&
-              action.lookup("unit").indexOf("csfx-qemu-") == 0 &&
+          var legacyVmUnit = /^csfx-(jailer|qemu)-[A-Za-z0-9]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "stop" &&
+              legacyVmUnit.test(action.lookup("unit") || "") &&
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ''}
         });
       '';
       sudo.wheelNeedsPassword = lib.mkIf cfg.enableSsh false;
