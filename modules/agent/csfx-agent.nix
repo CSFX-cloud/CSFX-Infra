@@ -38,6 +38,27 @@ let
     chmod +x $out/bin/csfx-guest-init
   '';
 
+  cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "") {
+    CEPH_MON_HOSTS = cfg.cephMonHosts;
+    CEPH_CLIENT_NAME = cfg.cephClientName;
+  } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
+    CEPH_KEYRING = toString cfg.cephKeyringPath;
+  };
+
+  rbdUnit = action: {
+    description = "CSFX rbd ${action} of %I";
+    path = lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
+    environment = cephEnvironment;
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${cfg.package}/bin/csfx-agent --rbd ${action} %I";
+      TimeoutStartSec = 120;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      ProtectHome = true;
+    };
+  };
+
   vmmKinds = lib.optional cfg.enableFirecracker "firecracker" ++ lib.optional cfg.enableQemu "qemu";
 
   vmmUnit = kind: extra: lib.recursiveUpdate
@@ -195,6 +216,7 @@ in
 
     services.udev.extraRules = lib.mkIf (cfg.enableFirecracker || cfg.enableQemu) ''
       KERNEL=="kvm", GROUP="kvm", MODE="0660"
+      SUBSYSTEM=="block", KERNEL=="rbd[0-9]*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
     '';
 
     security = {
@@ -229,6 +251,13 @@ in
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
               action.lookup("verb") == "start" &&
               growUnit.test(action.lookup("unit") || "") &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
+          var rbdUnit = /^csfx-rbd-(map|unmap)@[A-Za-z0-9:_.\\-]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              rbdUnit.test(action.lookup("unit") || "") &&
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
@@ -315,12 +344,7 @@ in
             CSFX_WG_ENDPOINT = cfg.wgEndpoint;
           } // lib.optionalAttrs (cfg.advertiseInterface != null) {
             CSFX_ADVERTISE_INTERFACE = cfg.advertiseInterface;
-          } // lib.optionalAttrs (cfg.cephMonHosts != "") {
-            CEPH_MON_HOSTS = cfg.cephMonHosts;
-            CEPH_CLIENT_NAME = cfg.cephClientName;
-          } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
-            CEPH_KEYRING = toString cfg.cephKeyringPath;
-          } // lib.optionalAttrs cfg.enableFirecracker {
+          } // cephEnvironment // lib.optionalAttrs cfg.enableFirecracker {
             CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
           } // lib.optionalAttrs cfg.enableQemu {
             CSFX_QEMU_BIN_PATH = "${pkgs.qemu_kvm}/bin/${qemuSystemBinary}";
@@ -339,6 +363,9 @@ in
           path = [ firecrackerRelease ];
           environment.CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
         });
+
+        "csfx-rbd-map@" = rbdUnit "map";
+        "csfx-rbd-unmap@" = rbdUnit "unmap";
 
         "csfx-vmm-qemu@" = lib.mkIf cfg.enableQemu (vmmUnit "qemu" {
           path = [ pkgs.util-linux ];
