@@ -225,6 +225,13 @@ in
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
+          var growUnit = /^csfx-fsgrow@(rbd|loop)[0-9]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              growUnit.test(action.lookup("unit") || "") &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
           var legacyVmUnit = /^csfx-(jailer|qemu)-[A-Za-z0-9]+\.service$/;
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
               action.lookup("verb") == "stop" &&
@@ -357,6 +364,38 @@ in
             LockPersonality = true;
           };
         });
+
+        "csfx-fsgrow@" = {
+          description = "CSFX volume filesystem grow on %i";
+          path = [ pkgs.e2fsprogs ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${cfg.package}/bin/csfx-agent --grow-filesystem %i";
+            DynamicUser = true;
+            SupplementaryGroups = [ "disk" ];
+            CapabilityBoundingSet = "";
+            NoNewPrivileges = true;
+            PrivateNetwork = true;
+            PrivateTmp = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectKernelLogs = true;
+            ProtectControlGroups = true;
+            ProtectClock = true;
+            RestrictNamespaces = true;
+            RestrictRealtime = true;
+            LockPersonality = true;
+            MemoryDenyWriteExecute = true;
+            SystemCallArchitectures = "native";
+            SystemCallFilter = "@system-service";
+            DevicePolicy = "closed";
+            DeviceAllow = "/dev/%i rw";
+            MemoryMax = "1G";
+            TimeoutStartSec = 600;
+          };
+        };
 
         csfx-guest-kernel-link = lib.mkIf cfg.enableFirecracker {
           description = "Link CSFX guest kernel image into agent state directory";
