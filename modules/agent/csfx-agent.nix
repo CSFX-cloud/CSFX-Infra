@@ -47,8 +47,8 @@ let
         ExecStartPre = "${lib.optionalString (kind == "qemu") "+"}${cfg.package}/bin/csfx-agent --vmm-prepare ${kind} %i";
         ExecStart = "${cfg.package}/bin/csfx-agent --vmm-exec ${kind} %i";
         Slice = "system.slice";
-        CollectMode = "inactive-or-failed";
       };
+      unitConfig.CollectMode = "inactive-or-failed";
     }
     extra;
 
