@@ -38,6 +38,20 @@ let
     chmod +x $out/bin/csfx-guest-init
   '';
 
+  vmmKinds = lib.optional cfg.enableFirecracker "firecracker" ++ lib.optional cfg.enableQemu "qemu";
+
+  vmmUnit = kind: extra: lib.recursiveUpdate
+    {
+      description = "CSFX ${kind} virtual machine %i";
+      serviceConfig = {
+        ExecStartPre = "${lib.optionalString (kind == "qemu") "+"}${cfg.package}/bin/csfx-agent --vmm-prepare ${kind} %i";
+        ExecStart = "${cfg.package}/bin/csfx-agent --vmm-exec ${kind} %i";
+        Slice = "system.slice";
+        CollectMode = "inactive-or-failed";
+      };
+    }
+    extra;
+
   defaultGuestKernel = pkgs.fetchurl {
     inherit (versions.firecrackerGuestKernel.${arch}) url sha256;
   };
@@ -318,6 +332,36 @@ in
             CSFX_LOCAL_DNS_SERVERS = lib.concatStringsSep "," cfg.localDns.servers;
           };
         };
+
+        "csfx-vmm-firecracker@" = lib.mkIf cfg.enableFirecracker (vmmUnit "firecracker" {
+          path = [ firecrackerRelease ];
+          environment.CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
+        });
+
+        "csfx-vmm-qemu@" = lib.mkIf cfg.enableQemu (vmmUnit "qemu" {
+          path = [ pkgs.util-linux ];
+          environment.CSFX_QEMU_BIN_PATH = "${pkgs.qemu_kvm}/bin/${qemuSystemBinary}";
+          serviceConfig = {
+            CapabilityBoundingSet = [ "CAP_SETUID" "CAP_SETGID" "CAP_SETPCAP" "CAP_DAC_READ_SEARCH" ];
+            NoNewPrivileges = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            PrivateTmp = true;
+            PrivateDevices = true;
+            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" ];
+            TemporaryFileSystem = "/var/lib/csfx-agent:ro";
+            BindPaths = [ "/dev/kvm" "/dev/net/tun" "/var/lib/csfx-agent/qemu/%i" ];
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectKernelLogs = true;
+            ProtectControlGroups = true;
+            ProtectClock = true;
+            ProtectHostname = true;
+            RestrictSUIDSGID = true;
+            RestrictRealtime = true;
+            LockPersonality = true;
+          };
+        });
 
         csfx-guest-kernel-link = lib.mkIf cfg.enableFirecracker {
           description = "Link CSFX guest kernel image into agent state directory";
