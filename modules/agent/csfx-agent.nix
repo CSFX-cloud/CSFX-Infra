@@ -281,7 +281,7 @@ in
           group = "csfx-agent";
           home = "/var/lib/csfx-agent";
           createHome = true;
-          extraGroups = lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
+          extraGroups = [ "systemd-journal" ] ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
         };
         csfx-updater = {
           isSystemUser = true;
@@ -299,7 +299,7 @@ in
     systemd = {
       tmpfiles.rules = [
         "d /var/lib/csfx-agent 0750 csfx-agent csfx-agent -"
-        "d /var/lib/csfx-updater 0750 csfx-updater csfx-updater -"
+        "d /var/lib/csfx-updater 0751 csfx-updater csfx-updater -"
         "d /var/lib/csfx/update 0770 csfx-agent csfx-updater -"
         "d /var/lib/csfx 0750 csfx-agent csfx-updater -"
       ] ++ lib.optionals (cfg.cephMonHosts != "") [
@@ -312,7 +312,7 @@ in
           after = [ "network-online.target" "csfx-cp-ready.service" ];
           wants = [ "network-online.target" "csfx-cp-ready.service" ];
 
-          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns ]
+          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns pkgs.acl ]
             ++ lib.optionals cfg.enableFirecracker [ firecrackerRelease pkgs.e2fsprogs ]
             ++ lib.optionals cfg.enableQemu [ pkgs.qemu_kvm pkgs.dnsmasq ]
             ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
@@ -329,8 +329,8 @@ in
             ReadWritePaths = [ "/var/lib/csfx-agent" "/var/lib/csfx" ]
               ++ lib.optionals (cfg.cephMonHosts != "") [ "/mnt/csfx-volumes" ];
             NoNewPrivileges = true;
-            CapabilityBoundingSet = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_SYS_ADMIN" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" "CAP_DAC_OVERRIDE" ];
-            AmbientCapabilities = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_SYS_ADMIN" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" "CAP_DAC_OVERRIDE" ];
+            CapabilityBoundingSet = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
+            AmbientCapabilities = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
           };
 
           environment = {
