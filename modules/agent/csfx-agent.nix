@@ -38,6 +38,43 @@ let
     chmod +x $out/bin/csfx-guest-init
   '';
 
+  cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "")
+    {
+      CEPH_MON_HOSTS = cfg.cephMonHosts;
+      CEPH_CLIENT_NAME = cfg.cephClientName;
+    } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
+    CEPH_KEYRING = toString cfg.cephKeyringPath;
+  };
+
+  rbdUnit = action: {
+    description = "CSFX rbd ${action} of %I";
+    path = lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
+    environment = cephEnvironment;
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${cfg.package}/bin/csfx-agent --rbd ${action} %I";
+      TimeoutStartSec = 120;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      ProtectHome = true;
+    };
+  };
+
+  vmmKinds = lib.optional cfg.enableFirecracker "firecracker" ++ lib.optional cfg.enableQemu "qemu";
+
+  vmmUnit = kind: extra: lib.recursiveUpdate
+    {
+      description = "CSFX ${kind} virtual machine %i";
+      serviceConfig = {
+        ExecStartPre = "${lib.optionalString (kind == "qemu") "+"}${cfg.package}/bin/csfx-agent --vmm-prepare ${kind} %i";
+        ExecStart = "${cfg.package}/bin/csfx-agent --vmm-exec ${kind} %i";
+        Slice = "system.slice";
+        UMask = "0007";
+      };
+      unitConfig.CollectMode = "inactive-or-failed";
+    }
+    extra;
+
   defaultGuestKernel = pkgs.fetchurl {
     inherit (versions.firecrackerGuestKernel.${arch}) url sha256;
   };
@@ -181,6 +218,7 @@ in
 
     services.udev.extraRules = lib.mkIf (cfg.enableFirecracker || cfg.enableQemu) ''
       KERNEL=="kvm", GROUP="kvm", MODE="0660"
+      SUBSYSTEM=="block", KERNEL=="rbd[0-9]*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
     '';
 
     security = {
@@ -205,24 +243,33 @@ in
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ${lib.optionalString cfg.enableFirecracker ''
-          if ((action.id == "org.freedesktop.systemd1.manage-units" ||
-               action.id == "org.freedesktop.systemd1.manage-unit-files") &&
-              action.lookup("unit") != null &&
-              action.lookup("unit").indexOf("csfx-jailer-") == 0 &&
+          var vmmUnit = /^csfx-vmm-(${lib.concatStringsSep "|" vmmKinds})@[A-Za-z0-9-]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              vmmUnit.test(action.lookup("unit") || "") &&
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ''}
-          ${lib.optionalString cfg.enableQemu ''
-          if ((action.id == "org.freedesktop.systemd1.manage-units" ||
-               action.id == "org.freedesktop.systemd1.manage-unit-files") &&
-              action.lookup("unit") != null &&
-              action.lookup("unit").indexOf("csfx-qemu-") == 0 &&
+          var growUnit = /^csfx-fsgrow@(rbd|loop)[0-9]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              growUnit.test(action.lookup("unit") || "") &&
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
-          ''}
+          var rbdUnit = /^csfx-rbd-(map|unmap)@[A-Za-z0-9:_.\\-]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              rbdUnit.test(action.lookup("unit") || "") &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
+          var legacyVmUnit = /^csfx-(jailer|qemu)-[A-Za-z0-9]+\.service$/;
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "stop" &&
+              legacyVmUnit.test(action.lookup("unit") || "") &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
         });
       '';
       sudo.wheelNeedsPassword = lib.mkIf cfg.enableSsh false;
@@ -235,7 +282,7 @@ in
           group = "csfx-agent";
           home = "/var/lib/csfx-agent";
           createHome = true;
-          extraGroups = lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
+          extraGroups = [ "systemd-journal" ] ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
         };
         csfx-updater = {
           isSystemUser = true;
@@ -253,7 +300,7 @@ in
     systemd = {
       tmpfiles.rules = [
         "d /var/lib/csfx-agent 0750 csfx-agent csfx-agent -"
-        "d /var/lib/csfx-updater 0750 csfx-updater csfx-updater -"
+        "d /var/lib/csfx-updater 0751 csfx-updater csfx-updater -"
         "d /var/lib/csfx/update 0770 csfx-agent csfx-updater -"
         "d /var/lib/csfx 0750 csfx-agent csfx-updater -"
       ] ++ lib.optionals (cfg.cephMonHosts != "") [
@@ -266,7 +313,7 @@ in
           after = [ "network-online.target" "csfx-cp-ready.service" ];
           wants = [ "network-online.target" "csfx-cp-ready.service" ];
 
-          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns ]
+          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns pkgs.acl ]
             ++ lib.optionals cfg.enableFirecracker [ firecrackerRelease pkgs.e2fsprogs ]
             ++ lib.optionals cfg.enableQemu [ pkgs.qemu_kvm pkgs.dnsmasq ]
             ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
@@ -283,8 +330,8 @@ in
             ReadWritePaths = [ "/var/lib/csfx-agent" "/var/lib/csfx" ]
               ++ lib.optionals (cfg.cephMonHosts != "") [ "/mnt/csfx-volumes" ];
             NoNewPrivileges = true;
-            CapabilityBoundingSet = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_SYS_ADMIN" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" "CAP_DAC_OVERRIDE" ];
-            AmbientCapabilities = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_SYS_ADMIN" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" "CAP_DAC_OVERRIDE" ];
+            CapabilityBoundingSet = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
+            AmbientCapabilities = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
           };
 
           environment = {
@@ -299,12 +346,7 @@ in
             CSFX_WG_ENDPOINT = cfg.wgEndpoint;
           } // lib.optionalAttrs (cfg.advertiseInterface != null) {
             CSFX_ADVERTISE_INTERFACE = cfg.advertiseInterface;
-          } // lib.optionalAttrs (cfg.cephMonHosts != "") {
-            CEPH_MON_HOSTS = cfg.cephMonHosts;
-            CEPH_CLIENT_NAME = cfg.cephClientName;
-          } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
-            CEPH_KEYRING = toString cfg.cephKeyringPath;
-          } // lib.optionalAttrs cfg.enableFirecracker {
+          } // cephEnvironment // lib.optionalAttrs cfg.enableFirecracker {
             CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
           } // lib.optionalAttrs cfg.enableQemu {
             CSFX_QEMU_BIN_PATH = "${pkgs.qemu_kvm}/bin/${qemuSystemBinary}";
@@ -316,6 +358,75 @@ in
           } // lib.optionalAttrs (cfg.localDns.servers != [ ]) {
             CSFX_LOCAL_ZONE = cfg.localDns.zone;
             CSFX_LOCAL_DNS_SERVERS = lib.concatStringsSep "," cfg.localDns.servers;
+          };
+        };
+
+        "csfx-vmm-firecracker@" = lib.mkIf cfg.enableFirecracker (vmmUnit "firecracker" {
+          path = [ firecrackerRelease pkgs.acl ];
+          environment.CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
+          serviceConfig = {
+            ExecStartPost = "${cfg.package}/bin/csfx-agent --vmm-started firecracker %i";
+            ExecStopPost = "${cfg.package}/bin/csfx-agent --vmm-cleanup firecracker %i";
+          };
+        });
+
+        "csfx-rbd-map@" = rbdUnit "map";
+        "csfx-rbd-unmap@" = rbdUnit "unmap";
+
+        "csfx-vmm-qemu@" = lib.mkIf cfg.enableQemu (vmmUnit "qemu" {
+          path = [ pkgs.util-linux ];
+          environment.CSFX_QEMU_BIN_PATH = "${pkgs.qemu_kvm}/bin/${qemuSystemBinary}";
+          serviceConfig = {
+            CapabilityBoundingSet = [ "CAP_SETUID" "CAP_SETGID" "CAP_SETPCAP" "CAP_DAC_READ_SEARCH" ];
+            NoNewPrivileges = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            PrivateTmp = true;
+            PrivateDevices = true;
+            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" ];
+            TemporaryFileSystem = "/var/lib/csfx-agent:ro";
+            BindPaths = [ "/dev/kvm" "/dev/net/tun" "/var/lib/csfx-agent/qemu/%i" ];
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectKernelLogs = true;
+            ProtectControlGroups = true;
+            ProtectClock = true;
+            ProtectHostname = true;
+            RestrictSUIDSGID = true;
+            RestrictRealtime = true;
+            LockPersonality = true;
+          };
+        });
+
+        "csfx-fsgrow@" = {
+          description = "CSFX volume filesystem grow on %i";
+          path = [ pkgs.e2fsprogs ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${cfg.package}/bin/csfx-agent --grow-filesystem %i";
+            DynamicUser = true;
+            SupplementaryGroups = [ "disk" ];
+            CapabilityBoundingSet = "";
+            NoNewPrivileges = true;
+            PrivateNetwork = true;
+            PrivateTmp = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectKernelLogs = true;
+            ProtectControlGroups = true;
+            ProtectClock = true;
+            RestrictNamespaces = true;
+            RestrictRealtime = true;
+            LockPersonality = true;
+            MemoryDenyWriteExecute = true;
+            SystemCallArchitectures = "native";
+            SystemCallFilter = "@system-service";
+            DevicePolicy = "closed";
+            DeviceAllow = "/dev/%i rw";
+            MemoryMax = "1G";
+            TimeoutStartSec = 600;
           };
         };
 
