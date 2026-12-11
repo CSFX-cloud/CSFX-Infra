@@ -68,6 +68,7 @@ let
         ExecStartPre = "${lib.optionalString (kind == "qemu") "+"}${cfg.package}/bin/csfx-agent --vmm-prepare ${kind} %i";
         ExecStart = "${cfg.package}/bin/csfx-agent --vmm-exec ${kind} %i";
         Slice = "system.slice";
+        UMask = "0007";
       };
       unitConfig.CollectMode = "inactive-or-failed";
     }
@@ -360,8 +361,12 @@ in
         };
 
         "csfx-vmm-firecracker@" = lib.mkIf cfg.enableFirecracker (vmmUnit "firecracker" {
-          path = [ firecrackerRelease ];
+          path = [ firecrackerRelease pkgs.acl ];
           environment.CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
+          serviceConfig = {
+            ExecStartPost = "${cfg.package}/bin/csfx-agent --vmm-started firecracker %i";
+            ExecStopPost = "${cfg.package}/bin/csfx-agent --vmm-cleanup firecracker %i";
+          };
         });
 
         "csfx-rbd-map@" = rbdUnit "map";
