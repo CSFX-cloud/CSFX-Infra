@@ -38,10 +38,11 @@ let
     chmod +x $out/bin/csfx-guest-init
   '';
 
-  cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "") {
-    CEPH_MON_HOSTS = cfg.cephMonHosts;
-    CEPH_CLIENT_NAME = cfg.cephClientName;
-  } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
+  cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "")
+    {
+      CEPH_MON_HOSTS = cfg.cephMonHosts;
+      CEPH_CLIENT_NAME = cfg.cephClientName;
+    } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
     CEPH_KEYRING = toString cfg.cephKeyringPath;
   };
 
