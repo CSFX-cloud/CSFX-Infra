@@ -98,7 +98,7 @@ let
         machine.succeed("test -f /var/lib/csfx-data/csfx/.setup-complete")
         machine.succeed("grep -v '^CSFX_INTERNAL_TOKEN=' /etc/csfx/cp.env | sha256sum -c /root/cp-env.sha256")
         machine.succeed("grep -q '^CSFX_INTERNAL_TOKEN=.' /etc/csfx/cp.env")
-        machine.succeed("ETCDCTL_API=3 etcdctl get /csfx/test/sentinel --print-value-only | grep -x sentinel")
+        machine.succeed("csfx-etcdctl get /csfx/test/sentinel --print-value-only | grep -x sentinel")
         machine.succeed(f"{HEALTH} | grep -E '^(200|401)$'")
 
 

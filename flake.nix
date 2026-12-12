@@ -84,7 +84,6 @@
           csfx-cp = {
             enable = true;
             dbUrl = "";
-            etcdEndpoints = "http://localhost:2379";
           };
           csfx-setup = {
             enable = true;

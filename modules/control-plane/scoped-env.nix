@@ -12,6 +12,7 @@ let
     "CSFX_ENV_ENCRYPTION_KEY"
     "CSFX_SITE_SECRET"
     "CSFX_INTERNAL_TOKEN"
+    "ETCD_ENDPOINTS"
   ];
 
   scopedEnvDir = "/run/csfx-env";

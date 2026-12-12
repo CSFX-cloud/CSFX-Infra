@@ -22,12 +22,14 @@ let
     fi
     echo "bind $addresses" > ${bindFile}
   '';
+  etcd = import ./etcd-access.nix { inherit pkgs; };
   corefile = ''
     ${cfg.localZone}:53 {
       import ${bindFile}
       etcd ${cfg.localZone} {
         path /skydns
-        endpoint http://127.0.0.1:2379
+        endpoint ${etcd.endpoint}
+        tls ${etcd.credentialPath "coredns" "etcd.crt"} ${etcd.credentialPath "coredns" "etcd.key"} ${etcd.credentialPath "coredns" "etcd-ca.crt"}
       }
       cache 10
       errors
@@ -91,6 +93,11 @@ in
         providers.etcd = {
           endpoints = [ "127.0.0.1:2379" ];
           rootKey = "traefik";
+          tls = {
+            ca = etcd.credentialPath "traefik" "etcd-ca.crt";
+            cert = etcd.credentialPath "traefik" "etcd.crt";
+            key = etcd.credentialPath "traefik" "etcd.key";
+          };
         };
       } // lib.optionalAttrs (cfg.acmeEmail != null) {
         certificatesResolvers.${certResolver}.acme = {
@@ -106,6 +113,7 @@ in
         after = [ "etcd.service" ];
         wants = [ "etcd.service" ];
         unitConfig.ConditionPathExists = cp.controlPlaneConditions;
+        serviceConfig.LoadCredential = etcd.credentials "traefik";
       };
 
       coredns = {
@@ -113,6 +121,7 @@ in
         wants = [ "etcd.service" "network-online.target" ];
         unitConfig.ConditionPathExists = cp.controlPlaneConditions;
         serviceConfig = {
+          LoadCredential = etcd.credentials "coredns";
           RuntimeDirectory = "csfx-coredns";
           ExecStartPre = [ "+${bindScript}" ];
         };

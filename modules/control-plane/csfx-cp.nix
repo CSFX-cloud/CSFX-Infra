@@ -36,6 +36,7 @@ let
   updaterRun = import ../update/update-run.nix { inherit pkgs; updater = updaterBin; };
 
   databaseRoles = import ./database-roles.nix { inherit pkgs; };
+  etcd = import ./etcd-access.nix { inherit pkgs; };
 
   setupCodeFile = "/run/csfx/setup-code";
 
@@ -121,53 +122,17 @@ let
 
   advertiseInterface = lib.attrByPath [ "services" "csfx-agent" "advertiseInterface" ] null config;
 
-  primaryAddressScript = pkgs.writeShellScript "csfx-primary-address" ''
-    set -euo pipefail
-
-    interface=${lib.escapeShellArg (toString advertiseInterface)}
-    attempts=60
-
-    lookup() {
-      if [ -n "$interface" ]; then
-        ${pkgs.iproute2}/bin/ip -4 -o addr show dev "$interface" scope global 2>/dev/null \
-          | ${pkgs.gawk}/bin/awk '{split($4, address, "/"); print address[1]; exit}' || true
-      else
-        ${pkgs.iproute2}/bin/ip -4 route get 1.1.1.1 2>/dev/null \
-          | ${pkgs.gawk}/bin/awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}' || true
-      fi
-    }
-
-    ip=$(lookup)
-    while [ -z "$ip" ] && [ "$attempts" -gt 1 ]; do
-      attempts=$((attempts - 1))
-      sleep 1
-      ip=$(lookup)
-    done
-
-    if [ -z "$ip" ]; then
-      echo "[ERROR] could not determine the node ipv4 address" >&2
-      exit 1
-    fi
-
-    printf '%s' "$ip"
-  '';
-
-  siteEnvScript = pkgs.writeShellScript "csfx-site-env" ''
-    set -euo pipefail
-
-    ip=$(${primaryAddressScript})
-    edge_host="''${CSFX_VIP_ADDRESS:-$ip}"
-
-    cat > ${siteEnvFile} <<EOF
-    CSFX_SITE_BUILDER_IMAGE=${versions.siteBuilderImage or ""}
-    CSFX_SITE_CALLBACK_URL=http://$ip:${toString siteBuilderPort}
-    CSFX_SITE_REGISTRY=$ip:${toString siteRegistryPort}
-    CSFX_REGISTRY_MIRROR=$ip:${toString mirrorPort}
-    CSFX_SITE_EDGE_URL=http://$edge_host:${toString siteEdgePort}
-    EOF
-
-    echo "[INFO] site environment written ip=$ip edge_host=$edge_host"
-  '';
+  siteEnvScript = import ./site-env-script.nix {
+    inherit pkgs lib advertiseInterface;
+    siteBuilderImage = versions.siteBuilderImage or "";
+    file = siteEnvFile;
+    ports = {
+      builder = siteBuilderPort;
+      registry = siteRegistryPort;
+      mirror = mirrorPort;
+      edge = siteEdgePort;
+    };
+  };
 
   clusterCaCredential = "ca.crt:/etc/csfx/ca.crt";
 
@@ -208,7 +173,11 @@ let
   };
 
   mkService = { name, description, bin, binName, secrets, extraEnv ? { }, after ? [ ], requires ? [ ], wants ? [ ], listenAddr ? "127.0.0.1", clusterCa ? true, stateDirectory ? null, envFiles ? [ ], preStart ? [ ], extraServiceConfig ? { }, path ? [ ] }:
-    let scoped = scopedEnv name secrets; in {
+    let
+      scoped = scopedEnv name secrets;
+      etcdUser = etcd.serviceUsers.${name} or null;
+      usesEtcd = etcdUser != null;
+    in {
       inherit description path;
       after = [ "network.target" "etcd.service" "csfx-migrate.service" ] ++ after;
       requires = [ "csfx-migrate.service" ] ++ requires;
@@ -225,13 +194,17 @@ let
       } // lib.optionalAttrs (stateDirectory != null) {
         StateDirectory = stateDirectory;
       } // extraServiceConfig // {
-        LoadCredential = lib.optional clusterCa clusterCaCredential ++ lib.toList (extraServiceConfig.LoadCredential or [ ]);
+        LoadCredential = lib.optional clusterCa clusterCaCredential
+          ++ lib.optionals usesEtcd (etcd.credentials etcdUser)
+          ++ lib.toList (extraServiceConfig.LoadCredential or [ ]);
       };
-      environment = commonEnv // lib.optionalAttrs clusterCa { CSFX_CA_CERT_PATH = "%d/ca.crt"; } // extraEnv // { LISTEN_ADDR = listenAddr; };
+      environment = commonEnv // lib.optionalAttrs usesEtcd (etcd.environment name) // lib.optionalAttrs clusterCa { CSFX_CA_CERT_PATH = "%d/ca.crt"; } // extraEnv // { LISTEN_ADDR = listenAddr; };
     };
 
 in
 {
+  imports = [ ./etcd-auth.nix ];
+
   options.services.csfx-cp = {
     enable = lib.mkEnableOption "CSFX control plane";
 
@@ -249,7 +222,7 @@ in
 
     etcdEndpoints = lib.mkOption {
       type = lib.types.str;
-      default = "http://localhost:2379";
+      default = etcd.endpoint;
     };
 
     envFile = lib.mkOption {
@@ -375,7 +348,15 @@ in
         postgresqlPackage = pkgs.postgresql_16;
 
         settings = {
-          etcd3.hosts = [ "127.0.0.1:2379" ];
+          etcd3 = {
+            hosts = [ "127.0.0.1:2379" ];
+            protocol = "https";
+            cacert = etcd.credentialPath "patroni" "etcd-ca.crt";
+            cert = etcd.credentialPath "patroni" "etcd.crt";
+            key = etcd.credentialPath "patroni" "etcd.key";
+            username = "patroni";
+            use_proxies = true;
+          };
           bootstrap = {
             dcs = {
               ttl = 30;
@@ -403,13 +384,14 @@ in
         environmentFiles = {
           PATRONI_SUPERUSER_PASSWORD = "/etc/csfx/patroni-superuser-password";
           PATRONI_REPLICATION_PASSWORD = "/etc/csfx/patroni-replication-password";
+          PATRONI_ETCD3_PASSWORD = "${etcd.directory}/patroni-password";
         };
       };
 
       etcd = {
         enable = true;
-        listenClientUrls = [ "http://127.0.0.1:2379" ];
-        advertiseClientUrls = [ "http://127.0.0.1:2379" ];
+        listenClientUrls = [ etcd.endpoint ];
+        advertiseClientUrls = [ etcd.endpoint ];
         extraConf = {
           AUTO_COMPACTION_MODE = "revision";
           AUTO_COMPACTION_RETENTION = "1000";
@@ -504,7 +486,9 @@ in
           wants = lib.optional hasSiteBuilder "csfx-site-env.service";
           envFiles = lib.optional hasSiteBuilder "-${siteEnvFile}";
           extraServiceConfig.LoadCredential = [ "setup-code:${setupCodeFile}" ];
+          extraServiceConfig.SupplementaryGroups = [ "csfx-etcd-members" ];
           extraEnv = {
+            CSFX_ETCD_MEMBER_SOCKET = "/run/csfx-etcd-members.sock";
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             VOLUME_MANAGER_URL = "http://localhost:8003";
             FAILOVER_CONTROLLER_URL = "http://localhost:8004";
@@ -667,8 +651,9 @@ in
             Restart = "on-failure";
             RestartSec = "10s";
             User = "root";
+            LoadCredential = etcd.credentials "root";
           };
-          environment = {
+          environment = etcd.environment "csfx-updater" // {
             ETCD_ENDPOINTS = cfg.etcdEndpoints;
             RELEASE_BASE_URL = cfg.updater.releaseBaseUrl;
             POLL_INTERVAL_SECS = toString cfg.updater.pollIntervalSecs;

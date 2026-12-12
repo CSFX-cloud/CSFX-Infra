@@ -76,7 +76,7 @@ pkgs.writeShellScriptBin "csfx-status" ''
 
     printf '%0.s─' {1..70}; printf '\n'
     printf "etcd: "
-    if ${pkgs.curl}/bin/curl -sf http://localhost:2379/health > /dev/null 2>&1; then
+    if ${pkgs.systemd}/bin/systemctl is-active --quiet etcd.service; then
       printf "''${GREEN}healthy''${RESET}\n"
     else
       printf "''${RED}unreachable''${RESET}\n"

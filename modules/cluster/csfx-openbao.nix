@@ -26,7 +26,7 @@ let
   clientKey = app: "/etc/csfx/openbao-${app}-client.key";
   initLockKey = "/csfx/openbao/init";
   patroniMemberPrefix = "/service/csfx/members/";
-  etcdEndpoint = "http://127.0.0.1:2379";
+  etcd = import ../control-plane/etcd-access.nix { inherit pkgs; };
   apiPort = 8200;
   clusterPort = 8201;
   rootGenerationPort = 8202;
@@ -154,7 +154,7 @@ let
 
     peers=""
     if [ ! -e ${stateDir}/raft/raft.db ]; then
-      peers=$(${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint} get "${patroniMemberPrefix}" --prefix --print-value-only 2>/dev/null \
+      peers=$(${etcd.etcdctl} get "${patroniMemberPrefix}" --prefix --print-value-only 2>/dev/null \
         | ${pkgs.jq}/bin/jq -r 'select(.conn_url != null) | .conn_url | sub("^postgres://"; "") | sub(":.*$"; "")' 2>/dev/null \
         | ${pkgs.coreutils}/bin/sort -u | ${pkgs.gnugrep}/bin/grep -vxF "$advertise" || true)
     fi
@@ -302,8 +302,8 @@ let
 
     if ! initialized; then
       outcome=$(printf 'create("${initLockKey}") = "0"\n\nput ${initLockKey} "'"$node_name"'"\n\n\n' \
-        | ${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint} txn | ${pkgs.coreutils}/bin/head -n 1)
-      holder=$(${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint} get ${initLockKey} --print-value-only)
+        | ${etcd.etcdctl} txn | ${pkgs.coreutils}/bin/head -n 1)
+      holder=$(${etcd.etcdctl} get ${initLockKey} --print-value-only)
       if [ "$outcome" != "SUCCESS" ] && [ "$holder" != "$node_name" ]; then
         echo "[INFO] openbao initialized by another master action=join holder=$holder"
         wait_until 300 initialized
