@@ -78,11 +78,6 @@ let
   };
 in
 {
-  imports = map
-    (name: lib.mkRemovedOptionModule [ "services" "csfx-agent" name ]
-      "Every node now receives its own Ceph key from the volume manager")
-    [ "cephClientName" "cephKeyringPath" ];
-
   options.services.csfx-agent = {
     enable = lib.mkEnableOption "CSFX agent daemon";
 
@@ -170,6 +165,18 @@ in
       description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Leave empty to disable RBD volume support.";
     };
 
+    cephClientName = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      visible = false;
+    };
+
+    cephKeyringPath = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      visible = false;
+    };
+
     localDns = {
       zone = lib.mkOption {
         type = lib.types.str;
@@ -193,6 +200,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    warnings = lib.optional (cfg.cephClientName != null || cfg.cephKeyringPath != null)
+      "services.csfx-agent.cephClientName and cephKeyringPath are ignored, every node receives its own Ceph key. Remove the old keyring file from the node";
+
     environment.systemPackages = [ pkgs.wireguard-tools pkgs.iproute2 ];
 
     networking.firewall = {

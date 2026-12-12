@@ -348,6 +348,8 @@ let
     "etcd.service"
     "csfx-etcd-auth.service"
     "csfx-etcd-members.socket"
+    "csfx-ceph-client.service"
+    "csfx-ceph-keys.socket"
     "patroni.service"
     "csfx-haproxy.service"
     "csfx-db-init.service"

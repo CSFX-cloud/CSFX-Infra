@@ -141,19 +141,6 @@ let
     ETCD_ENDPOINTS = cfg.etcdEndpoints;
   };
 
-  cephEnabled = cfg.ceph.monHosts != "";
-
-  cephEnv = lib.optionalAttrs cephEnabled ({
-    CEPH_MON_HOSTS = cfg.ceph.monHosts;
-    CEPH_CLIENT_NAME = cfg.ceph.clientName;
-  } // lib.optionalAttrs (cfg.ceph.keyringPath != null) {
-    CEPH_KEYRING = "%d/ceph.keyring";
-  });
-
-  cephServiceConfig = lib.optionalAttrs (cephEnabled && cfg.ceph.keyringPath != null) {
-    LoadCredential = "ceph.keyring:${toString cfg.ceph.keyringPath}";
-  };
-
   scopedEnv = import ./scoped-env.nix {
     inherit pkgs lib databaseRoles;
     inherit (cfg) envFile;
@@ -203,7 +190,7 @@ let
 
 in
 {
-  imports = [ ./etcd-auth.nix ];
+  imports = [ ./etcd-auth.nix ./ceph-keys.nix ];
 
   options.services.csfx-cp = {
     enable = lib.mkEnableOption "CSFX control plane";
@@ -246,18 +233,15 @@ in
       };
 
       clientName = lib.mkOption {
-        type = lib.types.str;
-        default = "csfx-volume-manager";
-        description = "Ceph client of the volume manager without the client. prefix, never admin";
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        visible = false;
       };
 
       keyringPath = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
         default = null;
-        description = ''
-          Keyring file handed to the volume manager as a service credential. Create it once with:
-          ceph auth get-or-create client.csfx-volume-manager mgr 'profile rbd' osd 'profile rbd' mon 'profile rbd, allow command "status", allow command "osd pool create", allow command "osd pool set", allow command "osd pool application enable", allow command "auth get-or-create" with entity prefix client.csfx-node-, allow command "auth caps" with entity prefix client.csfx-node-, allow command "auth get" with entity prefix client.csfx-node-, allow command "auth rm" with entity prefix client.csfx-node-'
-        '';
+        description = "Keyring allowed to manage Ceph users, such as the admin keyring. Only root reads it, to create the volume manager client and the node keys. Defaults to /etc/ceph/ceph.client.admin.keyring";
       };
     };
 
@@ -335,16 +319,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = lib.attrByPath [ "services" "csfx-openbao" "enable" ] false config;
-        message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
-      }
-      {
-        assertion = !cephEnabled || cfg.ceph.clientName != "admin";
-        message = "services.csfx-cp.ceph.clientName must not be admin, create the client described in ceph.keyringPath";
-      }
-    ];
+    assertions = [{
+      assertion = lib.attrByPath [ "services" "csfx-openbao" "enable" ] false config;
+      message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
+    }];
 
     networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort ];
 
@@ -486,7 +464,7 @@ in
           description = "CSFX API Gateway";
           bin = gatewayBin;
           binName = "api-gateway";
-          secrets = [ "DATABASE_URL" "JWT_SECRET" "CSFX_SECRET_KEY" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" "JWT_SECRET" "CSFX_SECRET_KEY" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" ];
           listenAddr = "0.0.0.0";
           stateDirectory = "csfx-cp";
           path = [ pkgs.postgresql_16 ];
@@ -545,7 +523,7 @@ in
           description = "CSFX Registry";
           bin = registryBin;
           binName = "registry";
-          secrets = [ "DATABASE_URL" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" ];
           extraEnv = {
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             API_GATEWAY_URL = "https://localhost:8000";
@@ -557,7 +535,7 @@ in
           description = "CSFX Scheduler";
           bin = schedulerBin;
           binName = "scheduler";
-          secrets = [ "DATABASE_URL" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" ];
           extraEnv = {
             SCHEDULER_STRATEGY = cfg.schedulerStrategy;
           };
@@ -568,10 +546,7 @@ in
           description = "CSFX Volume Manager";
           bin = volumeManagerBin;
           binName = "volume-manager";
-          secrets = [ "DATABASE_URL" "CSFX_INTERNAL_TOKEN" ];
-          path = lib.optionals cephEnabled [ pkgs.ceph-client ];
-          extraEnv = cephEnv;
-          extraServiceConfig = cephServiceConfig;
+          secrets = [ "DATABASE_URL" ];
         };
 
         csfx-failover-controller = mkService {
@@ -579,7 +554,7 @@ in
           description = "CSFX Failover Controller";
           bin = failoverBin;
           binName = "failover-controller";
-          secrets = [ "DATABASE_URL" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" ];
           extraEnv = {
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             VOLUME_MANAGER_URL = "http://localhost:8003";
@@ -591,7 +566,7 @@ in
           description = "CSFX SDN Controller";
           bin = sdnBin;
           binName = "sdn-controller";
-          secrets = [ "DATABASE_URL" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" ];
         };
 
         csfx-object-storage = lib.mkIf hasObjectStorage (mkService {
@@ -599,7 +574,7 @@ in
           description = "CSFX Object Storage";
           bin = objectStorageBin;
           binName = "object-storage";
-          secrets = [ "DATABASE_URL" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" ];
           after = [ "garage.service" ];
           requires = [ "garage.service" ];
           extraEnv = {
@@ -633,7 +608,7 @@ in
           description = "CSFX Site Builder";
           bin = siteBuilderBin;
           binName = "site-builder";
-          secrets = [ "DATABASE_URL" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" "CSFX_INTERNAL_TOKEN" ];
+          secrets = [ "DATABASE_URL" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" ];
           after = [ "csfx-site-env.service" "csfx-scheduler.service" ];
           requires = [ "csfx-site-env.service" ];
           path = [ pkgs.git ];
