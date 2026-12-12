@@ -346,6 +346,8 @@ let
 
   controlPlaneUnits = [
     "etcd.service"
+    "csfx-etcd-auth.service"
+    "csfx-etcd-members.socket"
     "patroni.service"
     "csfx-haproxy.service"
     "csfx-db-init.service"

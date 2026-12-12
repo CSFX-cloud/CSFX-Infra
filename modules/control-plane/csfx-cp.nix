@@ -660,9 +660,11 @@ in
             Restart = "on-failure";
             RestartSec = "10s";
             User = "root";
-            LoadCredential = etcd.credentials "root";
+            LoadCredential = etcd.credentials "updater";
+            SupplementaryGroups = [ "csfx-etcd-members" ];
           };
           environment = etcd.environment "csfx-updater" // {
+            CSFX_ETCD_MEMBER_SOCKET = "/run/csfx-etcd-members.sock";
             ETCD_ENDPOINTS = cfg.etcdEndpoints;
             RELEASE_BASE_URL = cfg.updater.releaseBaseUrl;
             POLL_INTERVAL_SECS = toString cfg.updater.pollIntervalSecs;

@@ -10,7 +10,10 @@ in
     leaders
     (readWrite "traefik/")
     (readWrite "/skydns/")
-    (readWrite "/service/csfx/members/")
+  ];
+  updater = [
+    (readWrite "/csfx/config/")
+    (readWrite "/csfx/updater/")
   ];
   registry = [
     (readWrite "/csfx/ipam/")

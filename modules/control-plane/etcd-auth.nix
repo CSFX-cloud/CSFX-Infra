@@ -74,8 +74,6 @@ let
   authScript = pkgs.writeShellScript "csfx-etcd-auth" ''
     set -euo pipefail
 
-    ready_prefix=/csfx/etcd-auth/ready/
-
     ctl() {
       ${etcd.etcdctl} "$@"
     }
@@ -97,7 +95,10 @@ let
 
     patroni_login() {
       local password
-      [ -s ${patroniPasswordFile} ] || return 0
+      if [ ! -s ${patroniPasswordFile} ]; then
+        echo "[ERROR] patroni password file missing path=${patroniPasswordFile}"
+        return 1
+      fi
       password=$(${pkgs.coreutils}/bin/cat ${patroniPasswordFile})
       if ! listed user patroni; then
         ctl user add patroni --interactive=false <<< "$password" > /dev/null
@@ -122,16 +123,13 @@ let
     }
 
     every_voter_ready() {
-      local own voter ready
-      own=$(ctl endpoint status | ${pkgs.gawk}/bin/awk -F', ' '{print $2}')
-      ctl put "$ready_prefix$own" ready > /dev/null
-      ready=$(ctl get "$ready_prefix" --prefix --keys-only)
-      for voter in $(ctl member list | ${pkgs.gawk}/bin/awk -F', ' '$6 == "false" {print $1}'); do
-        if ! ${pkgs.gnugrep}/bin/grep -qx "$ready_prefix$voter" <<< "$ready"; then
-          echo "[INFO] etcd auth waits for a master that is not updated member=$voter"
-          return 1
-        fi
-      done
+      local members pending
+      members=$(ctl member list)
+      pending=$(${pkgs.gawk}/bin/awk -F', ' '$6 == "false" && $5 !~ /^https:/ {print $1}' <<< "$members")
+      if [ -n "$pending" ]; then
+        echo "[INFO] etcd auth waits for masters without client tls members=''${pending//$'\n'/,}"
+        return 1
+      fi
     }
 
     reconcile
@@ -164,6 +162,13 @@ let
       list)
         arguments=(list -w json)
         ;;
+      forget)
+        [[ "$first" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$ ]] || refuse "invalid member name"
+        echo "[INFO] patroni member key removed name=$first" >&2
+        reply=$(${etcd.etcdctl} del "/service/csfx/members/$first") || refuse "delete failed"
+        printf '%s\n' "$reply"
+        exit 0
+        ;;
       promote | remove)
         [[ "$first" =~ ^[0-9]{1,20}$ ]] || refuse "invalid member id"
         arguments=("$verb" "$(printf '%x' "$first")" -w json)
@@ -172,7 +177,11 @@ let
     esac
 
     [ "$verb" = list ] || echo "[INFO] etcd member change verb=$verb argument=$first" >&2
-    reply=$(${etcd.etcdctl} member "''${arguments[@]}" 2>&1) || refuse "$reply"
+    errors=$(${pkgs.coreutils}/bin/mktemp)
+    if ! reply=$(${etcd.etcdctl} member "''${arguments[@]}" 2> "$errors"); then
+      refuse "$(${pkgs.coreutils}/bin/tr '\n' ' ' < "$errors")"
+    fi
+    ${pkgs.coreutils}/bin/rm -f "$errors"
     printf '%s\n' "$reply"
   '';
 
@@ -207,7 +216,7 @@ in
           description = "CSFX etcd client certificates";
           wantedBy = [ "multi-user.target" ];
           before = [ "etcd.service" "patroni.service" ];
-          after = [ "csfx-mount-data.service" ];
+          after = [ "csfx-mount-data.service" "csfx-setup.service" ];
           unitConfig.ConditionPathExists = cfg.controlPlaneConditions;
           serviceConfig = {
             Type = "oneshot";
