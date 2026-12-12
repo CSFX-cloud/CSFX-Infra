@@ -342,6 +342,13 @@ in
       };
     };
 
+    auditSyslogAddress = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "syslog.example.com:601";
+      description = "Syslog server that receives a copy of all audit records over plain TCP, empty turns the copy off. Point it at a local relay when the path needs encryption";
+    };
+
     updaterPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
       default = updaterBin;
@@ -502,6 +509,7 @@ in
             VOLUME_MANAGER_URL = "http://localhost:8003";
             FAILOVER_CONTROLLER_URL = "http://localhost:8004";
             SDN_CONTROLLER_URL = "http://localhost:8005";
+            CSFX_AUDIT_SYSLOG_ADDR = cfg.auditSyslogAddress;
             OBJECT_STORAGE_URL = "http://localhost:8006";
             REGISTRY_SERVICE_URL = "http://localhost:8001";
             GARAGE_INTERNAL_HOST = "127.0.0.1";
