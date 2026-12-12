@@ -157,6 +157,7 @@ let
     edge_host="''${CSFX_VIP_ADDRESS:-$ip}"
 
     cat > ${siteEnvFile} <<EOF
+    CSFX_SITE_BUILDER_IMAGE=${versions.siteBuilderImage or ""}
     CSFX_SITE_CALLBACK_URL=http://$ip:${toString siteBuilderPort}
     CSFX_SITE_REGISTRY=$ip:${toString siteRegistryPort}
     CSFX_REGISTRY_MIRROR=$ip:${toString mirrorPort}
@@ -788,7 +789,6 @@ in
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             SITE_BUILDER_PORT = toString siteBuilderPort;
             SITE_EDGE_PORT = toString siteEdgePort;
-            CSFX_SITE_BUILDER_IMAGE = "ghcr.io/csfx-cloud/csfx-site-builder:latest";
             CSFX_SITE_REGISTRY_INSECURE = "1";
           };
           envFiles = [ siteEnvFile ];
