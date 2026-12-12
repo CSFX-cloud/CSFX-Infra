@@ -157,6 +157,7 @@ let
     edge_host="''${CSFX_VIP_ADDRESS:-$ip}"
 
     cat > ${siteEnvFile} <<EOF
+    CSFX_SITE_BUILDER_IMAGE=${versions.siteBuilderImage}
     CSFX_SITE_CALLBACK_URL=http://$ip:${toString siteBuilderPort}
     CSFX_SITE_REGISTRY=$ip:${toString siteRegistryPort}
     CSFX_REGISTRY_MIRROR=$ip:${toString mirrorPort}
