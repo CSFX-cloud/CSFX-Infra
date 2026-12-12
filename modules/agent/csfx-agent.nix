@@ -41,10 +41,8 @@ let
   cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "")
     {
       CEPH_MON_HOSTS = cfg.cephMonHosts;
-      CEPH_CLIENT_NAME = cfg.cephClientName;
-    } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
-    CEPH_KEYRING = toString cfg.cephKeyringPath;
-  };
+      CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
+    };
 
   rbdUnit = action: {
     description = "CSFX rbd ${action} of %I";
@@ -80,6 +78,11 @@ let
   };
 in
 {
+  imports = map
+    (name: lib.mkRemovedOptionModule [ "services" "csfx-agent" name ]
+      "Every node now receives its own Ceph key from the volume manager")
+    [ "cephClientName" "cephKeyringPath" ];
+
   options.services.csfx-agent = {
     enable = lib.mkEnableOption "CSFX agent daemon";
 
@@ -165,18 +168,6 @@ in
       type = lib.types.str;
       default = "";
       description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Leave empty to disable RBD volume support.";
-    };
-
-    cephClientName = lib.mkOption {
-      type = lib.types.str;
-      default = "admin";
-      description = "Ceph client name used for RBD authentication";
-    };
-
-    cephKeyringPath = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-      description = "Path to the Ceph client keyring file for this node";
     };
 
     localDns = {

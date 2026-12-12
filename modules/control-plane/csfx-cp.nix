@@ -247,14 +247,17 @@ in
 
       clientName = lib.mkOption {
         type = lib.types.str;
-        default = "admin";
-        description = "Ceph client name without the client. prefix";
+        default = "csfx-volume-manager";
+        description = "Ceph client of the volume manager without the client. prefix, never admin";
       };
 
       keyringPath = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
         default = null;
-        description = "Keyring file handed to the volume manager as a service credential";
+        description = ''
+          Keyring file handed to the volume manager as a service credential. Create it once with:
+          ceph auth get-or-create client.csfx-volume-manager mgr 'profile rbd' osd 'profile rbd' mon 'profile rbd, allow command "status", allow command "osd pool create", allow command "osd pool set", allow command "osd pool application enable", allow command "auth get-or-create" with entity prefix client.csfx-node-, allow command "auth caps" with entity prefix client.csfx-node-, allow command "auth get" with entity prefix client.csfx-node-, allow command "auth rm" with entity prefix client.csfx-node-'
+        '';
       };
     };
 
@@ -332,10 +335,16 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = [{
-      assertion = lib.attrByPath [ "services" "csfx-openbao" "enable" ] false config;
-      message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
-    }];
+    assertions = [
+      {
+        assertion = lib.attrByPath [ "services" "csfx-openbao" "enable" ] false config;
+        message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
+      }
+      {
+        assertion = !cephEnabled || cfg.ceph.clientName != "admin";
+        message = "services.csfx-cp.ceph.clientName must not be admin, create the client described in ceph.keyringPath";
+      }
+    ];
 
     networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort ];
 
