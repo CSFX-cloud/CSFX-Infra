@@ -242,6 +242,8 @@ let
     ${pkgs.systemd}/bin/systemctl restart patroni.service
   '';
 
+  databaseRoles = import ../control-plane/database-roles.nix { inherit pkgs; };
+
   pgbouncerConfigScript = pkgs.writeShellScript "csfx-pgbouncer-config" ''
     set -euo pipefail
 
@@ -250,6 +252,10 @@ let
     db_pass=$(echo "$url" | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|')
 
     printf '"%s" "%s"\n' "$db_user" "$db_pass" > "${pgbouncerDir}/userlist.txt"
+    ${databaseRoles.shellFunctions cp.envFile}
+    for role in ${databaseRoles.roleList}; do
+      printf '"%s" "%s"\n' "$role" "$(role_password "$role")" >> "${pgbouncerDir}/userlist.txt"
+    done
 
     cat > "${pgbouncerDir}/pgbouncer.ini" <<INI
     [databases]
@@ -427,7 +433,7 @@ in
         };
         settings.restapi.authentication.username = "csfx";
         settings.postgresql.pg_hba = [
-          "local all all trust"
+          "local all all md5"
           "host replication replicator 127.0.0.1/32 md5"
           "host all all 127.0.0.1/32 md5"
           "host replication replicator ${meshCidr} md5"
