@@ -175,9 +175,21 @@ let
     reply=$(${etcd.etcdctl} member "''${arguments[@]}" 2>&1) || refuse "$reply"
     printf '%s\n' "$reply"
   '';
+
+  readGatewayErrors = _final: prev: {
+    patroni = prev.patroni.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        substituteInPlace patroni/dcs/etcd3.py \
+          --replace-fail "data_error['grpc_code']" "data_error.get('grpc_code', data_error.get('code'))" \
+          --replace-fail "    def lease_keepalive" $'    @_handle_auth_errors\n    def lease_keepalive'
+      '';
+    });
+  };
 in
 {
   config = lib.mkIf cfg.enable {
+    nixpkgs.overlays = [ readGatewayErrors ];
+
     users.groups.${memberGroup} = { };
 
     environment.systemPackages = [ etcd.etcdctlPackage ];
