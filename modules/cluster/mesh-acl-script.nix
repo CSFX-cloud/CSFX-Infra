@@ -1,4 +1,4 @@
-{ pkgs, chain, mastersFile, agentConfig, joinEnvFile, etcdEndpoint, etcdPeerPort }:
+{ pkgs, chain, mastersFile, agentConfig, joinEnvFile, etcdctl, etcdPeerPort }:
 
 pkgs.writeShellScript "csfx-mesh-acl" ''
   set -euo pipefail
@@ -18,7 +18,7 @@ pkgs.writeShellScript "csfx-mesh-acl" ''
     from_join=$(${pkgs.gnugrep}/bin/grep '^ETCD_INITIAL_CLUSTER=' ${joinEnvFile} | ${pkgs.gnugrep}/bin/grep -oE "$ip_pattern" || true)
   fi
 
-  from_etcd=$(${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint} member list 2>/dev/null | ${pkgs.gnugrep}/bin/grep -oE "https?://$ip_pattern:${toString etcdPeerPort}" | ${pkgs.gnugrep}/bin/grep -oE "$ip_pattern" || true)
+  from_etcd=$(${etcdctl} member list 2>/dev/null | ${pkgs.gnugrep}/bin/grep -oE "https?://$ip_pattern:${toString etcdPeerPort}" | ${pkgs.gnugrep}/bin/grep -oE "$ip_pattern" || true)
   if [ -n "$from_etcd" ]; then
     printf '%s\n' "$from_etcd" | ${pkgs.coreutils}/bin/sort -u > ${mastersFile}
   fi

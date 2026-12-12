@@ -41,10 +41,8 @@ let
   cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "")
     {
       CEPH_MON_HOSTS = cfg.cephMonHosts;
-      CEPH_CLIENT_NAME = cfg.cephClientName;
-    } // lib.optionalAttrs (cfg.cephKeyringPath != null) {
-    CEPH_KEYRING = toString cfg.cephKeyringPath;
-  };
+      CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
+    };
 
   rbdUnit = action: {
     description = "CSFX rbd ${action} of %I";
@@ -168,15 +166,15 @@ in
     };
 
     cephClientName = lib.mkOption {
-      type = lib.types.str;
-      default = "admin";
-      description = "Ceph client name used for RBD authentication";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      visible = false;
     };
 
     cephKeyringPath = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
-      description = "Path to the Ceph client keyring file for this node";
+      visible = false;
     };
 
     localDns = {
@@ -202,6 +200,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    warnings = lib.optional (cfg.cephClientName != null || cfg.cephKeyringPath != null)
+      "services.csfx-agent.cephClientName and cephKeyringPath are ignored, every node receives its own Ceph key. Remove the old keyring file from the node";
+
     environment.systemPackages = [ pkgs.wireguard-tools pkgs.iproute2 ];
 
     networking.firewall = {

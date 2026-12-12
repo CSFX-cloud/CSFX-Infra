@@ -9,7 +9,8 @@ let
   haproxyDir = "/run/csfx-haproxy";
   agentConfig = "/var/lib/csfx-agent/config.json";
   joinEnvFile = "/etc/csfx/etcd-join.env";
-  etcdEndpoint = "http://127.0.0.1:2379";
+  etcd = import ../control-plane/etcd-access.nix { inherit pkgs; };
+  etcdEndpoint = etcd.endpoint;
   patroniMemberPrefix = "/service/csfx/members/";
   etcdPeerPort = 2380;
   postgresPort = 5433;
@@ -42,7 +43,7 @@ let
     [ ! -e ${cp.masterJoinPendingMarker} ]
     [ ! -e ${promoteMarker} ]
     ${pkgs.curl}/bin/curl -sfk --max-time 3 https://localhost:8000/api/ready > /dev/null
-    ${pkgs.etcd}/bin/etcdctl --endpoints=http://127.0.0.1:2379 endpoint health > /dev/null
+    ${etcd.etcdctl} endpoint health > /dev/null
   '';
 
   vipConfigScript = pkgs.writeShellScript "csfx-keepalived-config" ''
@@ -222,7 +223,7 @@ let
     fi
 
     echo "[INFO] cluster network changed advertise=$advertise"
-    ETCDCTL="${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint}"
+    ETCDCTL="${etcd.etcdctl}"
 
     if [ -n "$ip" ]; then
       member=$($ETCDCTL member list 2>/dev/null | ${pkgs.gawk}/bin/awk -F', ' -v name="$member_name" '$3 == name { print $1 }' || true)
@@ -242,6 +243,8 @@ let
     ${pkgs.systemd}/bin/systemctl restart patroni.service
   '';
 
+  databaseRoles = import ../control-plane/database-roles.nix { inherit pkgs; };
+
   pgbouncerConfigScript = pkgs.writeShellScript "csfx-pgbouncer-config" ''
     set -euo pipefail
 
@@ -250,6 +253,10 @@ let
     db_pass=$(echo "$url" | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|')
 
     printf '"%s" "%s"\n' "$db_user" "$db_pass" > "${pgbouncerDir}/userlist.txt"
+    ${databaseRoles.shellFunctions cp.envFile}
+    for role in ${databaseRoles.roleList}; do
+      printf '"%s" "%s"\n' "$role" "$(role_password "$role")" >> "${pgbouncerDir}/userlist.txt"
+    done
 
     cat > "${pgbouncerDir}/pgbouncer.ini" <<INI
     [databases]
@@ -280,7 +287,7 @@ let
     target="${haproxyDir}/haproxy.cfg"
     ${pkgs.coreutils}/bin/mkdir -p "${haproxyDir}"
 
-    backends=$(${pkgs.etcd}/bin/etcdctl --endpoints=${etcdEndpoint} get "${patroniMemberPrefix}" --prefix --print-value-only 2>/dev/null \
+    backends=$(${etcd.etcdctl} get "${patroniMemberPrefix}" --prefix --print-value-only 2>/dev/null \
       | ${pkgs.jq}/bin/jq -r 'select(.conn_url != null) | .conn_url | sub("^postgres://"; "") | sub("/.*$"; "")' 2>/dev/null \
       | ${pkgs.coreutils}/bin/sort -u || true)
     if [ -z "$backends" ]; then
@@ -327,7 +334,8 @@ let
   meshMastersFile = "/etc/csfx/mesh-masters";
 
   meshAclScript = import ./mesh-acl-script.nix {
-    inherit pkgs agentConfig joinEnvFile etcdEndpoint etcdPeerPort;
+    inherit pkgs agentConfig joinEnvFile etcdPeerPort;
+    inherit (etcd) etcdctl;
     chain = meshAclChain;
     mastersFile = meshMastersFile;
   };
@@ -338,6 +346,10 @@ let
 
   controlPlaneUnits = [
     "etcd.service"
+    "csfx-etcd-auth.service"
+    "csfx-etcd-members.socket"
+    "csfx-ceph-client.service"
+    "csfx-ceph-keys.socket"
     "patroni.service"
     "csfx-haproxy.service"
     "csfx-db-init.service"
@@ -427,7 +439,7 @@ in
         };
         settings.restapi.authentication.username = "csfx";
         settings.postgresql.pg_hba = [
-          "local all all trust"
+          "local all all md5"
           "host replication replicator 127.0.0.1/32 md5"
           "host all all 127.0.0.1/32 md5"
           "host replication replicator ${meshCidr} md5"
