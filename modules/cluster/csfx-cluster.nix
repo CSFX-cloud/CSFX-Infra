@@ -18,6 +18,10 @@ let
   pgbouncerPort = 6432;
   pgbouncerUser = "csfx-pgbouncer";
   patroniApiPort = 8008;
+  openbaoApiPort = 8200;
+  openbaoClusterPort = 8201;
+  garageRpcPort = 3901;
+  garageAdminPort = 3903;
   superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
   restapiPasswordFile = "${runDir}/patroni-restapi-password";
   meshCidr = "10.100.0.0/16";
@@ -330,7 +334,17 @@ let
   '';
 
   meshAclChain = "csfx-mesh-acl";
-  meshAclPorts = lib.concatMapStringsSep "," toString [ etcdPeerPort patroniApiPort postgresPort ];
+  meshAclPorts = lib.concatMapStringsSep "," toString [
+    etcdPeerPort
+    patroniApiPort
+    postgresPort
+    openbaoApiPort
+    openbaoClusterPort
+    garageRpcPort
+    garageAdminPort
+    (lib.attrByPath [ "services" "csfx-binary-cache" "port" ] 5000 config)
+    (lib.attrByPath [ "services" "csfx-registry-mirror" "port" ] 5050 config)
+  ];
   meshMastersFile = "/etc/csfx/mesh-masters";
 
   meshAclScript = import ./mesh-acl-script.nix {
@@ -416,8 +430,8 @@ in
       extraCommands = ''
         iptables -A nixos-fw -p vrrp -j nixos-fw-accept
         iptables -N ${meshAclChain} 2>/dev/null || iptables -F ${meshAclChain}
-        iptables -A ${meshAclChain} -j ACCEPT
-        iptables -A nixos-fw -i wgmgmt0 -p tcp -m multiport --dports ${meshAclPorts} -j ${meshAclChain}
+        iptables -A ${meshAclChain} -j DROP
+        iptables -I nixos-fw 1 -i wgmgmt0 -p tcp -m multiport --dports ${meshAclPorts} -j ${meshAclChain}
         ${meshAclScript} || true
       '';
       extraStopCommands = ''

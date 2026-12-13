@@ -31,14 +31,10 @@ pkgs.writeShellScript "csfx-mesh-acl" ''
   {
     echo "*filter"
     echo ":${chain} - [0:0]"
-    if [ -z "$masters" ]; then
-      echo "-A ${chain} -j ACCEPT"
-    else
-      for master in $masters; do
-        echo "-A ${chain} -s $master/32 -j ACCEPT"
-      done
-      echo "-A ${chain} -j DROP"
-    fi
+    for master in $masters; do
+      echo "-A ${chain} -s $master/32 -j ACCEPT"
+    done
+    echo "-A ${chain} -j DROP"
     echo "COMMIT"
   } > "$staging"
   ${pkgs.iptables}/bin/iptables-restore --noflush < "$staging"
