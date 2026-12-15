@@ -140,6 +140,13 @@ in
       description = "Let sshd accept only certificates of FIDO hardware keys (sk-ssh-ed25519, sk-ecdsa-sha2-nistp256) on this node";
     };
 
+    tpmTcti = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "swtpm:host=127.0.0.1,port=2321";
+      description = "TCTI that reaches the TPM holding the agent key, for a software TPM. The default uses /dev/tpmrm0 when the node has one";
+    };
+
     enableFirecracker = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -283,7 +290,7 @@ in
           group = "csfx-agent";
           home = "/var/lib/csfx-agent";
           createHome = true;
-          extraGroups = [ "systemd-journal" ] ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
+          extraGroups = [ "systemd-journal" "tss" ] ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" ];
         };
         csfx-updater = {
           isSystemUser = true;
@@ -314,7 +321,7 @@ in
           after = [ "network-online.target" "csfx-cp-ready.service" ];
           wants = [ "network-online.target" "csfx-cp-ready.service" ];
 
-          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns pkgs.acl ]
+          path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns pkgs.acl pkgs.tpm2-tools ]
             ++ lib.optionals cfg.enableFirecracker [ firecrackerRelease pkgs.e2fsprogs ]
             ++ lib.optionals cfg.enableQemu [ pkgs.qemu_kvm pkgs.dnsmasq ]
             ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
@@ -341,6 +348,8 @@ in
             CSFX_AGENT_PORT = toString cfg.agentPort;
           } // lib.optionalAttrs cfg.enableSsh {
             CSFX_SSH_CONTROL = "1";
+          } // lib.optionalAttrs (cfg.tpmTcti != null) {
+            TPM2TOOLS_TCTI = cfg.tpmTcti;
           } // lib.optionalAttrs (cfg.registrationToken != "") {
             CSFX_REGISTRATION_TOKEN = cfg.registrationToken;
           } // lib.optionalAttrs (cfg.wgEndpoint != null) {
@@ -470,6 +479,8 @@ in
           "sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com";
       };
     };
+
+    security.tpm2.enable = true;
 
     security.wrappers.csfx-ssh-principals = lib.mkIf cfg.enableSsh {
       source = "${agentBin}/bin/csfx-agent";
