@@ -16,6 +16,12 @@ let
   legacyCaCert = "/var/lib/csfx-cp/ca.crt";
   legacyCaKey = "/var/lib/csfx-cp/ca.key";
   sealKeyFile = "/etc/csfx/openbao-seal-key";
+  sealCredential = "/etc/csfx/openbao-seal-key.cred";
+  sealCredentialName = "openbao-seal-key";
+  creds = "${pkgs.systemd}/bin/systemd-creds";
+  readSealKey = pkgs.writeShellScript "csfx-openbao-seal-key" ''
+    exec ${creds} decrypt --name=${sealCredentialName} ${sealCredential} -
+  '';
   initFile = "/etc/csfx/openbao-init.json";
   roleIdFile = "/etc/csfx/openbao-role-id";
   secretIdFile = "/etc/csfx/openbao-secret-id";
@@ -44,7 +50,7 @@ let
   pki = import ./openbao-pki.nix {
     inherit pkgs pkiClient zone meshCidr;
     paths = {
-      inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealKeyFile roleIdFile secretIdFile
+      inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealCredential readSealKey roleIdFile secretIdFile
         registryRoleIdFile registrySecretIdFile apiPort rootGenerationPort;
       markerFile = "/etc/csfx/openbao-pki.applied";
       bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
@@ -86,6 +92,34 @@ let
     }
   '';
 
+  sealSealKey = ''
+    seal_key() {
+      ${creds} encrypt --with-key=auto --name=${sealCredentialName} - ${sealCredential}.next
+      ${pkgs.coreutils}/bin/mv ${sealCredential}.next ${sealCredential}
+    }
+
+    if ${creds} has-tpm2 --quiet; then
+      seal_binding=tpm2
+    else
+      seal_binding=host
+    fi
+    if [ -s ${sealKeyFile} ]; then
+      seal_key < ${sealKeyFile}
+      if [ "$(${readSealKey})" != "$(${pkgs.coreutils}/bin/cat ${sealKeyFile})" ]; then
+        echo "[ERROR] sealed seal key does not match the handed over key file=${sealKeyFile}"
+        exit 1
+      fi
+      ${pkgs.coreutils}/bin/shred -u ${sealKeyFile}
+      echo "[INFO] seal key sealed file=${sealCredential} binding=$seal_binding"
+    elif [ ! -s ${sealCredential} ]; then
+      ${pkgs.openssl}/bin/openssl rand -base64 32 | seal_key
+      echo "[INFO] seal key generated file=${sealCredential} binding=$seal_binding"
+    fi
+    if [ "$seal_binding" = host ]; then
+      echo "[WARN] no tpm2 available, the seal key is protected by the host key only file=${sealCredential}"
+    fi
+  '';
+
   prepareScript = pkgs.writeShellScript "csfx-openbao-prepare" ''
     set -euo pipefail
 
@@ -118,10 +152,7 @@ let
     ${bootstrapCertificate}
 
     ${pkgs.coreutils}/bin/mkdir -p /etc/csfx
-    if [ ! -s ${sealKeyFile} ]; then
-      ${pkgs.openssl}/bin/openssl rand -base64 32 > ${sealKeyFile}
-      echo "[INFO] seal key generated file=${sealKeyFile}"
-    fi
+    ${sealSealKey}
     for file in ${roleIdFile} ${secretIdFile} ${registryRoleIdFile} ${registrySecretIdFile} \
       ${clientCertificate "gateway"} ${clientKey "gateway"} ${clientCertificate "registry"} ${clientKey "registry"}; do
       [ -e "$file" ] || ${pkgs.coreutils}/bin/install -m 0600 /dev/null "$file"
@@ -150,7 +181,7 @@ let
     ${pkgs.coreutils}/bin/chown ${user}:${user} ${tlsDir}/server.crt ${tlsDir}/server.key ${tlsDir}/ca.crt
 
     ${pkgs.coreutils}/bin/install -m 0400 -o ${user} -g ${user} /dev/null ${runDir}/seal-key
-    ${pkgs.coreutils}/bin/base64 -d < ${sealKeyFile} > ${runDir}/seal-key
+    ${readSealKey} | ${pkgs.coreutils}/bin/base64 -d > ${runDir}/seal-key
 
     peers=""
     if [ ! -e ${stateDir}/raft/raft.db ]; then

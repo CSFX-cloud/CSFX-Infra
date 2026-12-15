@@ -160,7 +160,7 @@ let
       B_GARAGE_RPC=$(bundle_value GARAGE_RPC_SECRET ${paths.garageEnv}) \
       B_PG_SUPER=$(${coreutils}/cat ${paths.superuserPasswordFile}) \
       B_PG_REPLICATION=$(${coreutils}/cat ${paths.replicationPasswordFile}) \
-      B_SEAL=$(${coreutils}/cat ${paths.sealKeyFile}) \
+      B_SEAL=$(${paths.readSealKey}) \
       B_GATEWAY_ROLE=$(${coreutils}/cat ${paths.roleIdFile}) \
       B_GATEWAY_SECRET=$(${coreutils}/cat ${paths.secretIdFile}) \
       B_REGISTRY_ROLE=$(${coreutils}/cat ${paths.registryRoleIdFile}) \
@@ -178,7 +178,7 @@ let
 
     bundle_digest() {
       local required
-      for required in ${paths.cpEnv} ${paths.garageEnv} ${paths.sealKeyFile} ${paths.roleIdFile} ${paths.registryRoleIdFile}; do
+      for required in ${paths.cpEnv} ${paths.garageEnv} ${paths.sealCredential} ${paths.roleIdFile} ${paths.registryRoleIdFile}; do
         [ -s "$required" ] || return 0
       done
       bundle_secrets | ${coreutils}/sha256sum | ${coreutils}/cut -d' ' -f1
