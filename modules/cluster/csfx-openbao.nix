@@ -98,11 +98,14 @@ let
       ${pkgs.coreutils}/bin/mv ${sealCredential}.next ${sealCredential}
     }
 
-    if ${creds} has-tpm2 --quiet; then
-      seal_binding=tpm2
-    else
-      seal_binding=host
-    fi
+    seal_report() {
+      if ${creds} has-tpm2 --quiet; then
+        echo "[INFO] $1 file=${sealCredential} binding=tpm2"
+      else
+        echo "[WARN] $1 without a tpm2, only the host key protects it file=${sealCredential} binding=host"
+      fi
+    }
+
     if [ -s ${sealKeyFile} ]; then
       seal_key < ${sealKeyFile}
       if [ "$(${readSealKey})" != "$(${pkgs.coreutils}/bin/cat ${sealKeyFile})" ]; then
@@ -110,13 +113,10 @@ let
         exit 1
       fi
       ${pkgs.coreutils}/bin/shred -u ${sealKeyFile}
-      echo "[INFO] seal key sealed file=${sealCredential} binding=$seal_binding"
+      seal_report "seal key sealed"
     elif [ ! -s ${sealCredential} ]; then
       ${pkgs.openssl}/bin/openssl rand -base64 32 | seal_key
-      echo "[INFO] seal key generated file=${sealCredential} binding=$seal_binding"
-    fi
-    if [ "$seal_binding" = host ]; then
-      echo "[WARN] no tpm2 available, the seal key is protected by the host key only file=${sealCredential}"
+      seal_report "seal key generated"
     fi
   '';
 
