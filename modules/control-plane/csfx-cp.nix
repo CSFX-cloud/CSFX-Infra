@@ -164,11 +164,14 @@ let
       scoped = scopedEnv name secrets;
       etcdUser = etcd.serviceUsers.${name} or null;
       usesEtcd = etcdUser != null;
+      openbaoCredentials = config.services.csfx-openbao.serviceCredentials.${name} or [ ];
+      usesOpenbao = openbaoCredentials != [ ];
     in {
       inherit description path;
-      after = [ "network.target" "etcd.service" "csfx-migrate.service" ] ++ after;
+      after = [ "network.target" "etcd.service" "csfx-migrate.service" ]
+        ++ lib.optionals usesOpenbao [ "csfx-openbao.service" "csfx-openbao-init.service" ] ++ after;
       requires = [ "csfx-migrate.service" ] ++ requires;
-      inherit wants;
+      wants = lib.optional usesOpenbao "csfx-openbao.service" ++ wants;
       wantedBy = [ "multi-user.target" ];
       unitConfig = controlPlaneOnly;
       serviceConfig = hardening // {
@@ -183,6 +186,7 @@ let
       } // extraServiceConfig // {
         LoadCredential = lib.optional clusterCa clusterCaCredential
           ++ lib.optionals usesEtcd (etcd.credentials etcdUser)
+          ++ openbaoCredentials
           ++ lib.toList (extraServiceConfig.LoadCredential or [ ]);
       };
       environment = commonEnv // lib.optionalAttrs usesEtcd (etcd.environment name) // lib.optionalAttrs clusterCa { CSFX_CA_CERT_PATH = "%d/ca.crt"; } // extraEnv // { LISTEN_ADDR = listenAddr; };
