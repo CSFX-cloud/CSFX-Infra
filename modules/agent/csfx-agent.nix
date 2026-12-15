@@ -214,8 +214,21 @@ in
       };
     };
 
-    boot.kernelModules = [ "wireguard" ]
-      ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" "kvm-intel" "kvm-amd" "tun" "vhost_net" ];
+    boot.kernelModules = [
+      "wireguard"
+      "bridge"
+      "rbd"
+      "nf_tables"
+      "nft_ct"
+      "nft_nat"
+      "nft_chain_nat"
+      "nft_masq"
+      "nft_meta_bridge"
+      "nft_reject_inet"
+      "nft_reject_ipv4"
+      "nft_reject_bridge"
+    ]
+    ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" "kvm-intel" "kvm-amd" "tun" "vhost_net" ];
 
     services.udev.extraRules = lib.mkIf (cfg.enableFirecracker || cfg.enableQemu) ''
       KERNEL=="kvm", GROUP="kvm", MODE="0660"
