@@ -4,6 +4,25 @@ let
   jq = "${pkgs.jq}/bin/jq";
   coreutils = "${pkgs.coreutils}/bin";
   boundCidrs = "127.0.0.1/32,${meshCidr}";
+  identities = import ./service-identities.nix;
+  serviceIssuePath = service: "csfx-pki-services/issue/service-${service}";
+  clientDomains = builtins.concatStringsSep "," (map (identity: "${identity.client}.csfx.invalid") identities);
+
+  servicePolicy = identity: pkgs.writeText "csfx-service-${identity.service}.hcl"
+    (issueCapability (serviceIssuePath identity.service));
+
+  serviceAuthority = builtins.concatStringsSep "\n" (map (identity: ''
+    pki_bao write csfx-pki-services/roles/service-${identity.service} ${leaf} allowed_domains=${identity.service}.services.csfx.invalid \
+      allow_bare_domains=true allow_subdomains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+      ttl=1h max_ttl=24h > /dev/null
+    pki_bao policy write csfx-service-${identity.service} ${servicePolicy identity} > /dev/null
+    pki_bao write auth/cert/certs/csfx-service-${identity.service} certificate=@${paths.clusterCa} \
+      allowed_common_names=${identity.client}.csfx.invalid token_policies=csfx-service-${identity.service} \
+      token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
+  '') identities);
+
+  clientNames = builtins.concatStringsSep " " (map (identity: identity.client) identities);
+  serviceUnits = builtins.concatStringsSep " " (map (identity: "${identity.unit}.service") identities);
   issueCapability = path: ''
     path "${path}" {
       capabilities = ["update"]
@@ -37,7 +56,8 @@ let
     }
   '' + issueCapability "csfx-pki-agents/sign/agent"
   + issueCapability "csfx-pki-agents/sign/master"
-  + issueCapability "csfx-pki-tickets/sign/signer");
+  + issueCapability "csfx-pki-tickets/sign/signer"
+  + issueCapability (serviceIssuePath "registry"));
 
   nodeRules = ''
     path "csfx-cluster/data/bundle" {
@@ -156,7 +176,6 @@ let
       B_OBJECT_KEY=$(bundle_value OBJECT_STORAGE_ENCRYPTION_KEY ${paths.cpEnv}) \
       B_DB=$(bundle_value DATABASE_URL ${paths.cpEnv} | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|') \
       B_SITE=$(bundle_value CSFX_SITE_SECRET ${paths.cpEnv}) \
-      B_INTERNAL=$(bundle_value CSFX_INTERNAL_TOKEN ${paths.cpEnv}) \
       B_GARAGE_RPC=$(bundle_value GARAGE_RPC_SECRET ${paths.garageEnv}) \
       B_PG_SUPER=$(${coreutils}/cat ${paths.superuserPasswordFile}) \
       B_PG_REPLICATION=$(${coreutils}/cat ${paths.replicationPasswordFile}) \
@@ -172,7 +191,7 @@ let
         patroni_replication_password: env.B_PG_REPLICATION, openbao_seal_key: env.B_SEAL,
         gateway_role_id: env.B_GATEWAY_ROLE, gateway_secret_id: env.B_GATEWAY_SECRET,
         registry_role_id: env.B_REGISTRY_ROLE, registry_secret_id: env.B_REGISTRY_SECRET,
-        site_secret: env.B_SITE, internal_token: env.B_INTERNAL
+        site_secret: env.B_SITE
       } | with_entries(select(.value != "")))}'
     }
 
@@ -280,10 +299,11 @@ let
       allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
     pki_bao write csfx-pki-services/roles/etcd-peer ${leaf} allowed_domains=etcd-peer.csfx.invalid allow_bare_domains=true \
       allow_localhost=false allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
-    pki_bao write csfx-pki-services/roles/client ${leaf} allowed_domains=gateway.csfx.invalid,registry.csfx.invalid \
+    pki_bao write csfx-pki-services/roles/client ${leaf} allowed_domains=${clientDomains} \
       allow_bare_domains=true allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=8760h > /dev/null
     pki_bao write csfx-pki-services/roles/gateway ${leaf} allowed_domains=localhost,${zone} allow_subdomains=true \
       allow_bare_domains=true allow_ip_sans=true allow_localhost=true server_flag=true client_flag=false max_ttl=720h > /dev/null
+${serviceAuthority}
     pki_bao write csfx-pki-zones/roles/zone ${leaf} allowed_domains=${zone} allow_subdomains=true allow_bare_domains=true \
       allow_wildcard_certificates=true allow_localhost=false allow_ip_sans=false server_flag=true client_flag=false max_ttl=2160h > /dev/null
     pki_bao write csfx-pki-tickets/roles/signer ${leaf} allowed_domains=signer.tickets.csfx.invalid allow_bare_domains=true \
@@ -325,7 +345,7 @@ let
     pki_sign openbao-server openbao.csfx.invalid "openbao.csfx.invalid,localhost" "''${ip_sans:-127.0.0.1}" 8760h \
       ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
     ${coreutils}/chown csfx-openbao:csfx-openbao ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
-    for app in gateway registry; do
+    for app in ${clientNames}; do
       pki_sign client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key"
     done
     publish_bundle
@@ -335,7 +355,7 @@ let
     printf '%s' "$marker" > ${paths.markerFile}
     echo "[INFO] openbao pki configured"
     ${pkgs.systemd}/bin/systemctl --no-block restart csfx-openbao.service
-    ${pkgs.systemd}/bin/systemctl --no-block try-restart csfx-registry.service csfx-api-gateway.service
+    ${pkgs.systemd}/bin/systemctl --no-block try-restart ${serviceUnits}
   '';
 
   rotateCommand = pkgs.writeShellScriptBin "csfx-pki-rotate" ''
