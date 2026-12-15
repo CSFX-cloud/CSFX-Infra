@@ -37,9 +37,10 @@ let
     let
       role = databaseRoles.serviceRoles.${name} or "";
       kept = if role == "" then secrets else lib.remove "DATABASE_URL" secrets;
-    in {
-    ExecStartPre = [ "+${scopedEnvScript} ${name} '${lib.concatStringsSep "|" (lib.subtractLists kept secretKeys)}' ${role}" ];
-    EnvironmentFile = [ "-${scopedEnvDir}/${name}.env" ];
-  };
+    in
+    {
+      ExecStartPre = [ "+${scopedEnvScript} ${name} '${lib.concatStringsSep "|" (lib.subtractLists kept secretKeys)}' ${role}" ];
+      EnvironmentFile = [ "-${scopedEnvDir}/${name}.env" ];
+    };
 in
 scopedEnv

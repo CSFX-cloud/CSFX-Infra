@@ -166,7 +166,8 @@ let
       usesEtcd = etcdUser != null;
       openbaoCredentials = config.services.csfx-openbao.serviceCredentials.${name} or [ ];
       usesOpenbao = openbaoCredentials != [ ];
-    in {
+    in
+    {
       inherit description path;
       after = [ "network.target" "etcd.service" "csfx-migrate.service" ]
         ++ lib.optionals usesOpenbao [ "csfx-openbao.service" "csfx-openbao-init.service" ] ++ after;
