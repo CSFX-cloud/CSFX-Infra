@@ -2,6 +2,7 @@
 
 let
   cfg = config.services.csfx-autoinstall;
+  layout = import ./sealed-layout.nix;
 
   parted = "${pkgs.parted}/bin/parted";
   partprobe = "${pkgs.parted}/bin/partprobe";
@@ -13,6 +14,8 @@ let
   mkdir = "${pkgs.coreutils}/bin/mkdir";
   sleep = "${pkgs.coreutils}/bin/sleep";
   whiptail = "${pkgs.newt}/bin/whiptail";
+  cryptsetup = "${pkgs.cryptsetup}/bin/cryptsetup";
+  cryptenroll = "${pkgs.systemd}/bin/systemd-cryptenroll";
 
   installScript = pkgs.writeShellScript "csfx-autoinstall" ''
     set -euo pipefail
@@ -68,6 +71,37 @@ let
       fi
     }
 
+    encrypt_partitions() {
+      KEY_DIR="$(${pkgs.coreutils}/bin/mktemp -d)"
+      ${pkgs.coreutils}/bin/head -c 64 /dev/urandom > "$KEY_DIR/root.key"
+      ${pkgs.coreutils}/bin/head -c 64 /dev/urandom > "$KEY_DIR/data.key"
+
+      ${cryptsetup} luksFormat --type luks2 --batch-mode --key-file "$KEY_DIR/root.key" "''${PART}3"
+      ${cryptenroll} --unlock-key-file="$KEY_DIR/root.key" --tpm2-device=auto --tpm2-pcrs= "''${PART}3"
+      RECOVERY_KEY="$(${cryptenroll} --unlock-key-file="$KEY_DIR/root.key" --recovery-key "''${PART}3" 2> /dev/null)"
+      if [ -z "$RECOVERY_KEY" ]; then
+        echo "[ERROR] recovery key enrollment failed disk=''${DISK}"
+        exit 1
+      fi
+      ${cryptsetup} open --key-file "$KEY_DIR/root.key" "''${PART}3" ${layout.rootMapper}
+      ${cryptsetup} luksRemoveKey --batch-mode "''${PART}3" "$KEY_DIR/root.key"
+
+      ${cryptsetup} luksFormat --type luks2 --batch-mode --key-file "$KEY_DIR/data.key" "''${PART}4"
+      ${cryptsetup} open --key-file "$KEY_DIR/data.key" "''${PART}4" ${layout.dataMapper}
+
+      ROOT_DEV=/dev/mapper/${layout.rootMapper}
+      DATA_DEV=/dev/mapper/${layout.dataMapper}
+      echo "[INFO] partitions encrypted root=tpm2 data=keyfile disk=''${DISK}"
+    }
+
+    show_recovery_key() {
+      if grep -qw 'csfx.autoinstall=yes' /proc/cmdline; then
+        echo "[WARN] root partition recovery key, store it offline recovery_key=''${RECOVERY_KEY}"
+        return 0
+      fi
+      ${whiptail} --title "CSFX installer" --msgbox "Recovery key for the encrypted root partition:\n\n''${RECOVERY_KEY}\n\nStore it offline. It unlocks the node when the TPM refuses to." 14 76 > /dev/tty
+    }
+
     if [ "$DISK" = "auto" ]; then
       mapfile -t CANDIDATES < <(list_candidates)
     else
@@ -92,15 +126,26 @@ let
       EFI=0
     fi
 
-    echo "[INFO] starting autoinstall disk=''${DISK} efi=''${EFI}"
+    if [ -e /dev/tpmrm0 ]; then
+      SEALED=1
+      ROOT_NAME="${layout.rootPartLabel}"
+      DATA_NAME="${layout.dataPartLabel}"
+    else
+      SEALED=0
+      ROOT_NAME=primary
+      DATA_NAME=primary
+      echo "[WARN] no tpm2 found, root and data partitions stay unencrypted disk=''${DISK}"
+    fi
+
+    echo "[INFO] starting autoinstall disk=''${DISK} efi=''${EFI} sealed=''${SEALED}"
 
     ${parted} -s "$DISK" mklabel gpt
     ${parted} -s "$DISK" mkpart bios-boot 1MiB 2MiB
     ${parted} -s "$DISK" set 1 bios_grub on
     ${parted} -s "$DISK" mkpart ESP fat32 2MiB 514MiB
     ${parted} -s "$DISK" set 2 esp on
-    ${parted} -s "$DISK" mkpart primary ext4 514MiB 20GiB
-    ${parted} -s "$DISK" mkpart primary ext4 20GiB 100%
+    ${parted} -s "$DISK" mkpart "$ROOT_NAME" ext4 514MiB 20GiB
+    ${parted} -s "$DISK" mkpart "$DATA_NAME" ext4 20GiB 100%
 
     ${partprobe} "$DISK"
     ${udevadm} settle --timeout=15
@@ -121,18 +166,32 @@ let
       exit 1
     fi
 
+    ROOT_DEV="''${PART}3"
+    DATA_DEV="''${PART}4"
+    if [ "$SEALED" = "1" ]; then
+      encrypt_partitions
+    fi
+
     ${mkfsVfat} -n boot "''${PART}2"
-    ${mkfsExt4} -L nixos "''${PART}3"
-    ${mkfsExt4} -L csfx-data "''${PART}4"
+    ${mkfsExt4} -L nixos "$ROOT_DEV"
+    ${mkfsExt4} -L csfx-data "$DATA_DEV"
 
     ${udevadm} settle --timeout=10
 
     echo "[INFO] partitions formatted disk=''${DISK}"
 
     ${mkdir} -p /mnt
-    ${mount} "''${PART}3" /mnt
+    ${mount} "$ROOT_DEV" /mnt
     ${mkdir} -p /mnt/boot
     ${mount} "''${PART}2" /mnt/boot
+
+    if [ "$SEALED" = "1" ]; then
+      ${pkgs.coreutils}/bin/install -d -m 0755 /mnt/etc/csfx
+      ${pkgs.coreutils}/bin/install -m 0400 "$KEY_DIR/data.key" /mnt${layout.dataKeyFile}
+    fi
+    if [ "$EFI" = "1" ]; then
+      ${pkgs.coreutils}/bin/touch /mnt/boot/${layout.secureBootMarker}
+    fi
 
     echo "[INFO] mounts ready target=/mnt"
 
@@ -163,9 +222,16 @@ let
     fi
 
     echo "[INFO] verifying install"
-    ${pkgs.util-linux}/bin/lsblk -o NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT
-    ls /mnt/boot/grub/ 2>/dev/null && echo "[INFO] grub dir exists" || echo "[WARN] grub dir missing"
-    ls /mnt/boot/grub/grub.cfg 2>/dev/null && echo "[INFO] grub.cfg exists" || echo "[WARN] grub.cfg missing"
+    ${pkgs.util-linux}/bin/lsblk -o NAME,LABEL,PARTLABEL,FSTYPE,SIZE,MOUNTPOINT
+    if [ "$EFI" = "1" ]; then
+      ls /mnt/boot/EFI/BOOT/ 2>/dev/null && echo "[INFO] efi loader exists" || echo "[WARN] efi loader missing"
+    else
+      ls /mnt/boot/grub/grub.cfg 2>/dev/null && echo "[INFO] grub.cfg exists" || echo "[WARN] grub.cfg missing"
+    fi
+
+    if [ "$SEALED" = "1" ]; then
+      show_recovery_key
+    fi
 
     echo "[INFO] install complete rebooting"
     ${sleep} 5
