@@ -41,6 +41,7 @@ let
       }
     }
   '' + issueCapability "csfx-pki-services/issue/gateway"
+  + issueCapability (serviceIssuePath "api-gateway")
   + issueCapability "csfx-pki-zones/issue/zone"
   + issueCapability "csfx-ssh/sign/admin");
 
