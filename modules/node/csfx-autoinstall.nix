@@ -126,7 +126,7 @@ let
       EFI=0
     fi
 
-    if [ -e /dev/tpmrm0 ]; then
+    if [ "$EFI" = "1" ] && [ -e /dev/tpmrm0 ]; then
       SEALED=1
       ROOT_NAME="${layout.rootPartLabel}"
       DATA_NAME="${layout.dataPartLabel}"
@@ -134,7 +134,7 @@ let
       SEALED=0
       ROOT_NAME=primary
       DATA_NAME=primary
-      echo "[WARN] no tpm2 found, root and data partitions stay unencrypted disk=''${DISK}"
+      echo "[WARN] no efi boot with a tpm2, root and data partitions stay unencrypted disk=''${DISK} efi=''${EFI}"
     fi
 
     echo "[INFO] starting autoinstall disk=''${DISK} efi=''${EFI} sealed=''${SEALED}"
