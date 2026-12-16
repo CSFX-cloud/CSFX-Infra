@@ -4,6 +4,27 @@ let
   jq = "${pkgs.jq}/bin/jq";
   coreutils = "${pkgs.coreutils}/bin";
   boundCidrs = "127.0.0.1/32,${meshCidr}";
+  identities = import ./service-identities.nix;
+  serviceIssuePath = service: "csfx-pki-services/issue/service-${service}";
+  clientDomains = builtins.concatStringsSep "," (map (identity: "${identity.client}.csfx.invalid") identities);
+
+  servicePolicy = identity: pkgs.writeText "csfx-service-${identity.service}.hcl"
+    (issueCapability (serviceIssuePath identity.service));
+
+  serviceAuthority = builtins.concatStringsSep "\n" (map
+    (identity: ''
+      pki_bao write csfx-pki-services/roles/service-${identity.service} ${leaf} allowed_domains=${identity.service}.services.csfx.invalid \
+        allow_bare_domains=true allow_subdomains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+        ttl=1h max_ttl=24h > /dev/null
+      pki_bao policy write csfx-service-${identity.service} ${servicePolicy identity} > /dev/null
+      pki_bao write auth/cert/certs/csfx-service-${identity.service} certificate=@${paths.clusterCa} \
+        allowed_common_names=${identity.client}.csfx.invalid token_policies=csfx-service-${identity.service} \
+        token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
+    '')
+    identities);
+
+  clientNames = builtins.concatStringsSep " " (map (identity: identity.client) identities);
+  serviceUnits = builtins.concatStringsSep " " (map (identity: "${identity.unit}.service") identities);
   issueCapability = path: ''
     path "${path}" {
       capabilities = ["update"]
@@ -22,6 +43,7 @@ let
       }
     }
   '' + issueCapability "csfx-pki-services/issue/gateway"
+  + issueCapability (serviceIssuePath "api-gateway")
   + issueCapability "csfx-pki-zones/issue/zone"
   + issueCapability "csfx-ssh/sign/admin");
 
@@ -37,7 +59,8 @@ let
     }
   '' + issueCapability "csfx-pki-agents/sign/agent"
   + issueCapability "csfx-pki-agents/sign/master"
-  + issueCapability "csfx-pki-tickets/sign/signer");
+  + issueCapability "csfx-pki-tickets/sign/signer"
+  + issueCapability (serviceIssuePath "registry"));
 
   nodeRules = ''
     path "csfx-cluster/data/bundle" {
@@ -156,7 +179,6 @@ let
       B_OBJECT_KEY=$(bundle_value OBJECT_STORAGE_ENCRYPTION_KEY ${paths.cpEnv}) \
       B_DB=$(bundle_value DATABASE_URL ${paths.cpEnv} | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|') \
       B_SITE=$(bundle_value CSFX_SITE_SECRET ${paths.cpEnv}) \
-      B_INTERNAL=$(bundle_value CSFX_INTERNAL_TOKEN ${paths.cpEnv}) \
       B_GARAGE_RPC=$(bundle_value GARAGE_RPC_SECRET ${paths.garageEnv}) \
       B_PG_SUPER=$(${coreutils}/cat ${paths.superuserPasswordFile}) \
       B_PG_REPLICATION=$(${coreutils}/cat ${paths.replicationPasswordFile}) \
@@ -172,7 +194,7 @@ let
         patroni_replication_password: env.B_PG_REPLICATION, openbao_seal_key: env.B_SEAL,
         gateway_role_id: env.B_GATEWAY_ROLE, gateway_secret_id: env.B_GATEWAY_SECRET,
         registry_role_id: env.B_REGISTRY_ROLE, registry_secret_id: env.B_REGISTRY_SECRET,
-        site_secret: env.B_SITE, internal_token: env.B_INTERNAL
+        site_secret: env.B_SITE
       } | with_entries(select(.value != "")))}'
     }
 
@@ -202,140 +224,141 @@ let
   '';
 
   setupScript = pkgs.writeShellScript "csfx-openbao-pki" ''
-    set -euo pipefail
-    umask 077
+        set -euo pipefail
+        umask 077
 
-    ${pkiClient}
-    ${rootToken}
-    ${publishBundle}
+        ${pkiClient}
+        ${rootToken}
+        ${publishBundle}
 
-    marker="$(${coreutils}/basename "$0")"
-    if [ ! -s ${paths.initFile} ]; then
-      exit 0
-    fi
-    if [ "$(${coreutils}/cat ${paths.markerFile} 2> /dev/null)" = "$marker" ] && pki_verifies ${paths.tlsDir}/server.crt \
-      && ! bundle_changed; then
-      exit 0
-    fi
+        marker="$(${coreutils}/basename "$0")"
+        if [ ! -s ${paths.initFile} ]; then
+          exit 0
+        fi
+        if [ "$(${coreutils}/cat ${paths.markerFile} 2> /dev/null)" = "$marker" ] && pki_verifies ${paths.tlsDir}/server.crt \
+          && ! bundle_changed; then
+          exit 0
+        fi
 
-    PKI_ADDR="https://127.0.0.1:${toString paths.apiPort}"
-    PKI_CA=${paths.tlsDir}/ca.crt
-    PKI_CERT=${paths.tlsDir}/server.crt
-    PKI_KEY=${paths.tlsDir}/server.key
-    pki_local_server_name
-    if ! openbao_active; then
-      echo "[WARN] cluster pki setup deferred, this node is an openbao standby"
-      exit 0
-    fi
-    PKI_TOKEN=$(root_token)
-    trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
+        PKI_ADDR="https://127.0.0.1:${toString paths.apiPort}"
+        PKI_CA=${paths.tlsDir}/ca.crt
+        PKI_CERT=${paths.tlsDir}/server.crt
+        PKI_KEY=${paths.tlsDir}/server.key
+        pki_local_server_name
+        if ! openbao_active; then
+          echo "[WARN] cluster pki setup deferred, this node is an openbao standby"
+          exit 0
+        fi
+        PKI_TOKEN=$(root_token)
+        trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
 
-    enable_mount() {
-      local path="$1" type="$2"
-      shift 2
-      pki_bao secrets list -format=json | ${jq} -e --arg path "$path/" 'has($path)' > /dev/null \
-        || pki_bao secrets enable -path="$path" "$@" "$type"
-    }
+        enable_mount() {
+          local path="$1" type="$2"
+          shift 2
+          pki_bao secrets list -format=json | ${jq} -e --arg path "$path/" 'has($path)' > /dev/null \
+            || pki_bao secrets enable -path="$path" "$@" "$type"
+        }
 
-    enable_auth() {
-      pki_bao auth list -format=json | ${jq} -e --arg path "$1/" 'has($path)' > /dev/null \
-        || pki_bao auth enable "$1"
-    }
+        enable_auth() {
+          pki_bao auth list -format=json | ${jq} -e --arg path "$1/" 'has($path)' > /dev/null \
+            || pki_bao auth enable "$1"
+        }
 
-    enable_mount csfx-kv kv -version=2
-    enable_mount csfx-cluster kv -version=2
-    enable_mount csfx-pki-root pki -max-lease-ttl=87600h
-    for purpose in agents services zones tickets; do
-      enable_mount "csfx-pki-$purpose" pki -max-lease-ttl=43800h
-    done
-    enable_mount csfx-ssh ssh
-    enable_auth approle
-    enable_auth cert
+        enable_mount csfx-kv kv -version=2
+        enable_mount csfx-cluster kv -version=2
+        enable_mount csfx-pki-root pki -max-lease-ttl=87600h
+        for purpose in agents services zones tickets; do
+          enable_mount "csfx-pki-$purpose" pki -max-lease-ttl=43800h
+        done
+        enable_mount csfx-ssh ssh
+        enable_auth approle
+        enable_auth cert
 
-    if ! has_issuer csfx-pki-root; then
-      if [ -s ${paths.legacyCaKey} ] && [ -s ${paths.legacyCaCert} ]; then
-        ${coreutils}/cat ${paths.legacyCaCert} ${paths.legacyCaKey} > /run/csfx-openbao/root-bundle.pem
-        pki_bao write csfx-pki-root/config/ca pem_bundle=@/run/csfx-openbao/root-bundle.pem > /dev/null
-        ${pkgs.coreutils}/bin/shred -u /run/csfx-openbao/root-bundle.pem
-        echo "[INFO] existing cluster ca imported as root"
-      else
-        pki_bao write csfx-pki-root/root/generate/internal common_name="CSFX Root CA" \
-          key_type=ec key_bits=256 ttl=87600h max_path_length=1 > /dev/null
-        echo "[INFO] root ca generated"
-      fi
-    fi
-    pki_bao patch csfx-pki-root/issuer/default leaf_not_after_behavior=truncate > /dev/null
-    pki_bao read -field=certificate csfx-pki-root/cert/ca > /run/csfx-openbao/ca.crt
-    ${coreutils}/install -m 0644 /run/csfx-openbao/ca.crt ${paths.clusterCa}
+        if ! has_issuer csfx-pki-root; then
+          if [ -s ${paths.legacyCaKey} ] && [ -s ${paths.legacyCaCert} ]; then
+            ${coreutils}/cat ${paths.legacyCaCert} ${paths.legacyCaKey} > /run/csfx-openbao/root-bundle.pem
+            pki_bao write csfx-pki-root/config/ca pem_bundle=@/run/csfx-openbao/root-bundle.pem > /dev/null
+            ${pkgs.coreutils}/bin/shred -u /run/csfx-openbao/root-bundle.pem
+            echo "[INFO] existing cluster ca imported as root"
+          else
+            pki_bao write csfx-pki-root/root/generate/internal common_name="CSFX Root CA" \
+              key_type=ec key_bits=256 ttl=87600h max_path_length=1 > /dev/null
+            echo "[INFO] root ca generated"
+          fi
+        fi
+        pki_bao patch csfx-pki-root/issuer/default leaf_not_after_behavior=truncate > /dev/null
+        pki_bao read -field=certificate csfx-pki-root/cert/ca > /run/csfx-openbao/ca.crt
+        ${coreutils}/install -m 0644 /run/csfx-openbao/ca.crt ${paths.clusterCa}
 
-    for purpose in agents services zones tickets; do
-      has_issuer "csfx-pki-$purpose" || create_intermediate "$purpose"
-    done
+        for purpose in agents services zones tickets; do
+          has_issuer "csfx-pki-$purpose" || create_intermediate "$purpose"
+        done
 
-    pki_bao write csfx-pki-agents/roles/agent ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
-      allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ttl=24h max_ttl=720h > /dev/null
-    pki_bao write csfx-pki-agents/roles/master ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
-      allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ou=master ttl=24h max_ttl=720h > /dev/null
-    pki_bao write csfx-pki-services/roles/openbao-server ${leaf} allowed_domains=openbao.csfx.invalid allow_bare_domains=true \
-      allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
-    pki_bao write csfx-pki-services/roles/etcd-peer ${leaf} allowed_domains=etcd-peer.csfx.invalid allow_bare_domains=true \
-      allow_localhost=false allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
-    pki_bao write csfx-pki-services/roles/client ${leaf} allowed_domains=gateway.csfx.invalid,registry.csfx.invalid \
-      allow_bare_domains=true allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=8760h > /dev/null
-    pki_bao write csfx-pki-services/roles/gateway ${leaf} allowed_domains=localhost,${zone} allow_subdomains=true \
-      allow_bare_domains=true allow_ip_sans=true allow_localhost=true server_flag=true client_flag=false max_ttl=720h > /dev/null
-    pki_bao write csfx-pki-zones/roles/zone ${leaf} allowed_domains=${zone} allow_subdomains=true allow_bare_domains=true \
-      allow_wildcard_certificates=true allow_localhost=false allow_ip_sans=false server_flag=true client_flag=false max_ttl=2160h > /dev/null
-    pki_bao write csfx-pki-tickets/roles/signer ${leaf} allowed_domains=signer.tickets.csfx.invalid allow_bare_domains=true \
-      allow_subdomains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=48h > /dev/null
+        pki_bao write csfx-pki-agents/roles/agent ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
+          allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ttl=24h max_ttl=720h > /dev/null
+        pki_bao write csfx-pki-agents/roles/master ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
+          allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ou=master ttl=24h max_ttl=720h > /dev/null
+        pki_bao write csfx-pki-services/roles/openbao-server ${leaf} allowed_domains=openbao.csfx.invalid allow_bare_domains=true \
+          allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
+        pki_bao write csfx-pki-services/roles/etcd-peer ${leaf} allowed_domains=etcd-peer.csfx.invalid allow_bare_domains=true \
+          allow_localhost=false allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
+        pki_bao write csfx-pki-services/roles/client ${leaf} allowed_domains=${clientDomains} \
+          allow_bare_domains=true allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=8760h > /dev/null
+        pki_bao write csfx-pki-services/roles/gateway ${leaf} allowed_domains=localhost,${zone} allow_subdomains=true \
+          allow_bare_domains=true allow_ip_sans=true allow_localhost=true server_flag=true client_flag=false max_ttl=720h > /dev/null
+    ${serviceAuthority}
+        pki_bao write csfx-pki-zones/roles/zone ${leaf} allowed_domains=${zone} allow_subdomains=true allow_bare_domains=true \
+          allow_wildcard_certificates=true allow_localhost=false allow_ip_sans=false server_flag=true client_flag=false max_ttl=2160h > /dev/null
+        pki_bao write csfx-pki-tickets/roles/signer ${leaf} allowed_domains=signer.tickets.csfx.invalid allow_bare_domains=true \
+          allow_subdomains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true max_ttl=48h > /dev/null
 
-    pki_bao read csfx-ssh/config/ca > /dev/null 2>&1 \
-      || pki_bao write csfx-ssh/config/ca generate_signing_key=true key_type=ssh-ed25519 > /dev/null
-    pki_bao write csfx-ssh/roles/admin @${sshAdminRole} > /dev/null
+        pki_bao read csfx-ssh/config/ca > /dev/null 2>&1 \
+          || pki_bao write csfx-ssh/config/ca generate_signing_key=true key_type=ssh-ed25519 > /dev/null
+        pki_bao write csfx-ssh/roles/admin @${sshAdminRole} > /dev/null
 
-    pki_bao policy write csfx-gateway ${gatewayPolicy} > /dev/null
-    pki_bao policy write csfx-registry ${registryPolicy} > /dev/null
-    pki_bao policy write csfx-node ${nodePolicy} > /dev/null
+        pki_bao policy write csfx-gateway ${gatewayPolicy} > /dev/null
+        pki_bao policy write csfx-registry ${registryPolicy} > /dev/null
+        pki_bao policy write csfx-node ${nodePolicy} > /dev/null
 
-    for app in gateway registry; do
-      pki_bao write "auth/approle/role/csfx-$app" token_policies="csfx-$app" token_ttl=1h token_max_ttl=24h \
-        token_bound_cidrs=${boundCidrs} secret_id_bound_cidrs=${boundCidrs} secret_id_num_uses=0 secret_id_ttl=0 > /dev/null
-    done
-    if [ ! -s ${paths.roleIdFile} ]; then
-      pki_bao read -field=role_id auth/approle/role/csfx-gateway/role-id > ${paths.roleIdFile}
-      pki_bao write -f -field=secret_id auth/approle/role/csfx-gateway/secret-id > ${paths.secretIdFile}
-    fi
-    if [ ! -s ${paths.registryRoleIdFile} ]; then
-      pki_bao read -field=role_id auth/approle/role/csfx-registry/role-id > ${paths.registryRoleIdFile}
-      pki_bao write -f -field=secret_id auth/approle/role/csfx-registry/secret-id > ${paths.registrySecretIdFile}
-    fi
+        for app in gateway registry; do
+          pki_bao write "auth/approle/role/csfx-$app" token_policies="csfx-$app" token_ttl=1h token_max_ttl=24h \
+            token_bound_cidrs=${boundCidrs} secret_id_bound_cidrs=${boundCidrs} secret_id_num_uses=0 secret_id_ttl=0 > /dev/null
+        done
+        if [ ! -s ${paths.roleIdFile} ]; then
+          pki_bao read -field=role_id auth/approle/role/csfx-gateway/role-id > ${paths.roleIdFile}
+          pki_bao write -f -field=secret_id auth/approle/role/csfx-gateway/secret-id > ${paths.secretIdFile}
+        fi
+        if [ ! -s ${paths.registryRoleIdFile} ]; then
+          pki_bao read -field=role_id auth/approle/role/csfx-registry/role-id > ${paths.registryRoleIdFile}
+          pki_bao write -f -field=secret_id auth/approle/role/csfx-registry/secret-id > ${paths.registrySecretIdFile}
+        fi
 
-    node_names="openbao.csfx.invalid"
-    if [ -e ${paths.legacyCaKey} ]; then
-      legacy=$(pki_bao operator raft list-peers -format=json | ${jq} -r '[.data.config.servers[].node_id] | join(",")')
-      node_names="$node_names,$legacy"
-    fi
-    pki_bao write auth/cert/certs/csfx-node certificate=@${paths.clusterCa} allowed_common_names="$node_names" \
-      token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
-    pki_bao write auth/cert/certs/csfx-master-join certificate=@${paths.clusterCa} allowed_organizational_units=master \
-      token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
+        node_names="openbao.csfx.invalid"
+        if [ -e ${paths.legacyCaKey} ]; then
+          legacy=$(pki_bao operator raft list-peers -format=json | ${jq} -r '[.data.config.servers[].node_id] | join(",")')
+          node_names="$node_names,$legacy"
+        fi
+        pki_bao write auth/cert/certs/csfx-node certificate=@${paths.clusterCa} allowed_common_names="$node_names" \
+          token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
+        pki_bao write auth/cert/certs/csfx-master-join certificate=@${paths.clusterCa} allowed_organizational_units=master \
+          token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
 
-    ip_sans=$(${pkgs.openssl}/bin/openssl x509 -noout -ext subjectAltName -in ${paths.tlsDir}/server.crt 2> /dev/null \
-      | ${pkgs.gnugrep}/bin/grep -o 'IP Address:[0-9.]*' | ${coreutils}/cut -d: -f2 | ${coreutils}/paste -sd, -)
-    pki_sign openbao-server openbao.csfx.invalid "openbao.csfx.invalid,localhost" "''${ip_sans:-127.0.0.1}" 8760h \
-      ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
-    ${coreutils}/chown csfx-openbao:csfx-openbao ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
-    for app in gateway registry; do
-      pki_sign client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key"
-    done
-    publish_bundle
+        ip_sans=$(${pkgs.openssl}/bin/openssl x509 -noout -ext subjectAltName -in ${paths.tlsDir}/server.crt 2> /dev/null \
+          | ${pkgs.gnugrep}/bin/grep -o 'IP Address:[0-9.]*' | ${coreutils}/cut -d: -f2 | ${coreutils}/paste -sd, -)
+        pki_sign openbao-server openbao.csfx.invalid "openbao.csfx.invalid,localhost" "''${ip_sans:-127.0.0.1}" 8760h \
+          ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
+        ${coreutils}/chown csfx-openbao:csfx-openbao ${paths.tlsDir}/server.crt ${paths.tlsDir}/server.key
+        for app in ${clientNames}; do
+          pki_sign client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key"
+        done
+        publish_bundle
 
-    pki_bao token revoke -self > /dev/null
-    trap - EXIT
-    printf '%s' "$marker" > ${paths.markerFile}
-    echo "[INFO] openbao pki configured"
-    ${pkgs.systemd}/bin/systemctl --no-block restart csfx-openbao.service
-    ${pkgs.systemd}/bin/systemctl --no-block try-restart csfx-registry.service csfx-api-gateway.service
+        pki_bao token revoke -self > /dev/null
+        trap - EXIT
+        printf '%s' "$marker" > ${paths.markerFile}
+        echo "[INFO] openbao pki configured"
+        ${pkgs.systemd}/bin/systemctl --no-block restart csfx-openbao.service
+        ${pkgs.systemd}/bin/systemctl --no-block try-restart ${serviceUnits}
   '';
 
   rotateCommand = pkgs.writeShellScriptBin "csfx-pki-rotate" ''

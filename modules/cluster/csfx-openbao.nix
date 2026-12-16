@@ -24,6 +24,18 @@ let
   peersFile = "/etc/csfx/openbao-peers";
   clientCertificate = app: "/etc/csfx/openbao-${app}-client.crt";
   clientKey = app: "/etc/csfx/openbao-${app}-client.key";
+  identities = import ./service-identities.nix;
+  clientFiles = lib.concatMapStringsSep " " (identity: "${clientCertificate identity.client} ${clientKey identity.client}") identities;
+  restartCases = lib.concatMapStrings
+    (identity: ''
+      ${identity.client}) ${pkgs.systemd}/bin/systemctl try-restart ${identity.unit}.service ;;
+    '')
+    identities;
+  identityCredentials = identity: [
+    "openbao-ca:${clusterCa}"
+    "openbao-client-certificate:${clientCertificate identity.client}"
+    "openbao-client-key:${clientKey identity.client}"
+  ];
   initLockKey = "/csfx/openbao/init";
   patroniMemberPrefix = "/service/csfx/members/";
   etcd = import ../control-plane/etcd-access.nix { inherit pkgs; };
@@ -122,8 +134,7 @@ let
       ${pkgs.openssl}/bin/openssl rand -base64 32 > ${sealKeyFile}
       echo "[INFO] seal key generated file=${sealKeyFile}"
     fi
-    for file in ${roleIdFile} ${secretIdFile} ${registryRoleIdFile} ${registrySecretIdFile} \
-      ${clientCertificate "gateway"} ${clientKey "gateway"} ${clientCertificate "registry"} ${clientKey "registry"}; do
+    for file in ${roleIdFile} ${secretIdFile} ${registryRoleIdFile} ${registrySecretIdFile} ${clientFiles}; do
       [ -e "$file" ] || ${pkgs.coreutils}/bin/install -m 0600 /dev/null "$file"
     done
     if [ ! -s ${clusterCa} ] && [ -s ${legacyCaCert} ]; then
@@ -223,43 +234,41 @@ let
   '';
 
   reconcileScript = pkgs.writeShellScript "csfx-openbao-reconcile" ''
-    set -euo pipefail
+        set -euo pipefail
 
-    if ! ${pkgs.systemd}/bin/systemctl is-active --quiet csfx-openbao.service; then
-      exit 0
-    fi
+        if ! ${pkgs.systemd}/bin/systemctl is-active --quiet csfx-openbao.service; then
+          exit 0
+        fi
 
-    umask 077
-    ${pkiClient}
-    ${pki.publishBundle}
+        umask 077
+        ${pkiClient}
+        ${pki.publishBundle}
 
-    fingerprint() {
-      ${pkgs.coreutils}/bin/sha256sum ${runDir}/config.hcl ${tlsDir}/server.crt | ${pkgs.coreutils}/bin/sha256sum
-    }
+        fingerprint() {
+          ${pkgs.coreutils}/bin/sha256sum ${runDir}/config.hcl ${tlsDir}/server.crt | ${pkgs.coreutils}/bin/sha256sum
+        }
 
-    before=$(fingerprint)
-    ${prepareScript} ${toString renewBeforeSeconds}
-    pki_retire ${legacyCaKey} ${tlsDir}/server.crt ${legacyCaCert} /etc/csfx/openbao-client.crt /etc/csfx/openbao-client.key \
-      /etc/csfx/openbao-client.crt.sans
-    for app in gateway registry; do
-      if pki_ensure client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h \
-        "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key" ${toString renewBeforeSeconds}; then
-        case "$app" in
-          gateway) ${pkgs.systemd}/bin/systemctl try-restart csfx-api-gateway.service ;;
-          registry) ${pkgs.systemd}/bin/systemctl try-restart csfx-registry.service ;;
-        esac
-      elif [ $? -eq 2 ]; then
-        echo "[WARN] openbao client certificate could not be renewed app=$app"
-      fi
-    done
-    if [ -s ${initFile} ] && bundle_changed; then
-      echo "[INFO] cluster bundle changed action=republish"
-      ${pkgs.systemd}/bin/systemctl restart --no-block csfx-openbao-init.service
-    fi
-    if [ "$before" != "$(fingerprint)" ]; then
-      echo "[INFO] openbao configuration changed action=restart"
-      ${pkgs.systemd}/bin/systemctl restart csfx-openbao.service
-    fi
+        before=$(fingerprint)
+        ${prepareScript} ${toString renewBeforeSeconds}
+        pki_retire ${legacyCaKey} ${tlsDir}/server.crt ${legacyCaCert} /etc/csfx/openbao-client.crt /etc/csfx/openbao-client.key \
+          /etc/csfx/openbao-client.crt.sans
+        for app in ${lib.concatMapStringsSep " " (identity: identity.client) identities}; do
+          if pki_ensure client "$app.csfx.invalid" "$app.csfx.invalid" "" 8760h \
+            "/etc/csfx/openbao-$app-client.crt" "/etc/csfx/openbao-$app-client.key" ${toString renewBeforeSeconds}; then
+            case "$app" in
+    ${restartCases}        esac
+          elif [ $? -eq 2 ]; then
+            echo "[WARN] openbao client certificate could not be renewed app=$app"
+          fi
+        done
+        if [ -s ${initFile} ] && bundle_changed; then
+          echo "[INFO] cluster bundle changed action=republish"
+          ${pkgs.systemd}/bin/systemctl restart --no-block csfx-openbao-init.service
+        fi
+        if [ "$before" != "$(fingerprint)" ]; then
+          echo "[INFO] openbao configuration changed action=restart"
+          ${pkgs.systemd}/bin/systemctl restart csfx-openbao.service
+        fi
   '';
 
   initScript = pkgs.writeShellScript "csfx-openbao-init" ''
@@ -326,6 +335,24 @@ in
       type = lib.types.package;
       default = pkgs.openbao;
       description = "OpenBao package providing the bao binary";
+    };
+
+    serviceCredentials = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+      default = lib.listToAttrs (map
+        (identity: lib.nameValuePair identity.unit (identityCredentials identity
+          ++ lib.optionals (identity.client == "gateway") [
+          "openbao-role-id:${roleIdFile}"
+          "openbao-secret-id:${secretIdFile}"
+        ]
+          ++ lib.optionals (identity.client == "registry") [
+          "openbao-role-id:${registryRoleIdFile}"
+          "openbao-secret-id:${registrySecretIdFile}"
+        ]))
+        identities);
+      readOnly = true;
+      internal = true;
+      description = "OpenBao credentials per control plane unit, used to obtain its service certificate";
     };
 
     pkiClient = lib.mkOption {
@@ -415,30 +442,6 @@ in
             Type = "oneshot";
             ExecStart = reconcileScript;
           };
-        };
-
-        csfx-api-gateway = {
-          after = [ "csfx-openbao.service" "csfx-openbao-init.service" ];
-          wants = [ "csfx-openbao.service" ];
-          serviceConfig.LoadCredential = [
-            "openbao-ca:${clusterCa}"
-            "openbao-client-certificate:${clientCertificate "gateway"}"
-            "openbao-client-key:${clientKey "gateway"}"
-            "openbao-role-id:${roleIdFile}"
-            "openbao-secret-id:${secretIdFile}"
-          ];
-        };
-
-        csfx-registry = {
-          after = [ "csfx-openbao.service" "csfx-openbao-init.service" ];
-          wants = [ "csfx-openbao.service" ];
-          serviceConfig.LoadCredential = [
-            "openbao-ca:${clusterCa}"
-            "openbao-client-certificate:${clientCertificate "registry"}"
-            "openbao-client-key:${clientKey "registry"}"
-            "openbao-role-id:${registryRoleIdFile}"
-            "openbao-secret-id:${registrySecretIdFile}"
-          ];
         };
       };
 
