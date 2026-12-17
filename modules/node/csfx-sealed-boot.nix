@@ -114,7 +114,15 @@ in
     systemd.services = {
       growpart.unitConfig.ConditionPathExists = "!${rootDevice}";
       generate-sb-keys.unitConfig.ConditionPathExists = [ marker ];
-      prepare-sb-auto-enroll.unitConfig.ConditionPathExists = [ marker ];
+      prepare-sb-auto-enroll = {
+        unitConfig.ConditionPathExists = [ marker ];
+        script = lib.mkForce ''
+          ${pkgs.sbctl}/bin/sbctl enroll-keys --export auth --microsoft
+          ${config.boot.loader.external.installHook}
+          mkdir -p ${efiMount}/loader/keys/auto
+          install {PK,KEK,db}.auth ${efiMount}/loader/keys/auto/
+        '';
+      };
 
       csfx-tpm-enroll = {
         description = "CSFX bind the root disk key to the secure boot state";
