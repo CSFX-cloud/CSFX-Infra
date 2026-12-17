@@ -181,6 +181,7 @@ let
       for required in ${paths.cpEnv} ${paths.garageEnv} ${paths.sealCredential} ${paths.roleIdFile} ${paths.registryRoleIdFile}; do
         [ -s "$required" ] || return 0
       done
+      ${paths.readSealKey} > /dev/null || return 0
       bundle_secrets | ${coreutils}/sha256sum | ${coreutils}/cut -d' ' -f1
     }
 
