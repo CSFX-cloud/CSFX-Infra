@@ -1,4 +1,4 @@
-{ config, lib, pkgs, utils, extendModules, ... }:
+{ config, lib, pkgs, extendModules, ... }:
 
 let
   cfg = config.services.csfx-sealed-boot;
@@ -27,7 +27,7 @@ let
   beforeSwitchRoot = {
     requiredBy = [ "initrd-switch-root.target" "initrd-find-nixos-closure.service" "initrd-nixos-activation.service" ];
     before = [ "initrd-switch-root.target" "initrd-switch-root.service" "initrd-parse-etc.service" "initrd-find-nixos-closure.service" "initrd-nixos-activation.service" ];
-    after = [ "sysroot.mount" "systemd-cryptsetup@${utils.escapeSystemdPath layout.rootMapper}.service" ];
+    after = [ "sysroot.mount" ];
   };
 
   dataUnlockScript = pkgs.writeShellScript "csfx-data-unlock" ''
@@ -75,22 +75,30 @@ in
               description = "CSFX verify the root filesystem is the unlocked disk";
               unitConfig = {
                 DefaultDependencies = false;
-                ConditionPathExists = rootDevice;
                 FailureAction = "poweroff-force";
               };
               serviceConfig = {
                 Type = "oneshot";
                 StandardOutput = "journal+console";
+                TimeoutStartSec = "infinity";
               };
               script = ''
+                udevadm settle
+                if [ ! -e ${rootDevice} ]; then
+                  exit 0
+                fi
+                while [ ! -e /dev/mapper/${layout.rootMapper} ]; do
+                  sleep 1
+                done
                 source="$(${findmnt} -no SOURCE /sysroot)"
-                if [ ! -e /dev/mapper/${layout.rootMapper} ] || [ "$(readlink -f "$source")" != "$(readlink -f /dev/mapper/${layout.rootMapper})" ]; then
+                if [ "$(readlink -f "$source")" != "$(readlink -f /dev/mapper/${layout.rootMapper})" ]; then
                   echo "[ERROR] root filesystem is not the unlocked disk, powering off source=$source"
                   exit 1
                 fi
               '';
             };
             csfx-pcr-lock = beforeSwitchRoot // {
+              after = beforeSwitchRoot.after ++ [ "csfx-root-guard.service" ];
               description = "CSFX close the tpm disk key for the running system";
               unitConfig = {
                 DefaultDependencies = false;
