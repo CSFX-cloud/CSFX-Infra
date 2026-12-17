@@ -40,6 +40,7 @@ in
   config = lib.mkIf cfg.enable {
     boot = {
       loader.grub.enable = lib.mkForce false;
+      loader.systemd-boot.editor = false;
 
       lanzaboote = {
         enable = true;
