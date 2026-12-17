@@ -25,8 +25,8 @@ let
   pcrExtend = "${initrdSystemd}/lib/systemd/systemd-pcrextend";
 
   beforeSwitchRoot = {
-    requiredBy = [ "initrd-switch-root.target" ];
-    before = [ "initrd-switch-root.target" "initrd-switch-root.service" ];
+    requiredBy = [ "initrd-switch-root.target" "initrd-find-nixos-closure.service" "initrd-nixos-activation.service" ];
+    before = [ "initrd-switch-root.target" "initrd-switch-root.service" "initrd-parse-etc.service" "initrd-find-nixos-closure.service" "initrd-nixos-activation.service" ];
     after = [ "sysroot.mount" "systemd-cryptsetup@${utils.escapeSystemdPath layout.rootMapper}.service" ];
   };
 
