@@ -141,7 +141,13 @@ let
       fi
     fi
 
-    if [ "$SETUP_MODE" = "1" ] && [ -e /dev/tpmrm0 ]; then
+    KEY_CAN_BE_SHOWN=1
+    if grep -qw 'csfx.autoinstall=yes' /proc/cmdline && ! grep -qw 'csfx.encrypt=yes' /proc/cmdline; then
+      KEY_CAN_BE_SHOWN=0
+      echo "[WARN] unattended install without csfx.encrypt=yes, nobody would see the recovery key disk=''${DISK}"
+    fi
+
+    if [ "$SETUP_MODE" = "1" ] && [ "$KEY_CAN_BE_SHOWN" = "1" ] && [ -e /dev/tpmrm0 ]; then
       SEALED=1
       ROOT_NAME="${layout.rootPartLabel}"
       DATA_NAME="${layout.dataPartLabel}"
