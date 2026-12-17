@@ -106,6 +106,12 @@ let
       fi
     }
 
+    if [ -s ${sealKeyFile} ] && [ -s ${sealCredential} ] && [ -e ${stateDir}/raft/raft.db ] \
+      && [ "$(${readSealKey})" != "$(${pkgs.coreutils}/bin/cat ${sealKeyFile})" ]; then
+      ${pkgs.coreutils}/bin/mv ${sealKeyFile} ${sealKeyFile}.rejected
+      echo "[ERROR] plaintext seal key differs from the key of the existing data, keeping the sealed key file=${sealKeyFile}.rejected"
+    fi
+
     if [ -s ${sealKeyFile} ]; then
       seal_key < ${sealKeyFile}
       if [ "$(${readSealKey})" != "$(${pkgs.coreutils}/bin/cat ${sealKeyFile})" ]; then
