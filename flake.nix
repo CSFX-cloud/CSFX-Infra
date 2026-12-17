@@ -6,9 +6,14 @@
     pre-commit-hooks.url = "github:cachix/git-hooks.nix";
     pre-commit-hooks.inputs.nixpkgs.follows = "nixpkgs";
     csfx-prev.url = "github:CSFX-cloud/CSFX-Infra";
+    lanzaboote = {
+      url = "github:nix-community/lanzaboote/v1.1.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.pre-commit.follows = "pre-commit-hooks";
+    };
   };
 
-  outputs = { self, nixpkgs, pre-commit-hooks, csfx-prev }:
+  outputs = { self, nixpkgs, pre-commit-hooks, csfx-prev, lanzaboote }:
     let
       versions = import ./versions.nix;
       system = "x86_64-linux";
@@ -29,6 +34,9 @@
         self.nixosModules.csfx-openbao
         self.nixosModules.csfx-ingress
         self.nixosModules.csfx-console
+        self.nixosModules.csfx-hardening
+        self.nixosModules.csfx-sealed-boot
+        lanzaboote.nixosModules.lanzaboote
         self.nixosModules.csfx-binary-cache
         self.nixosModules.csfx-registry-mirror
         self.nixosModules.csfx-site-registry
@@ -92,6 +100,8 @@
           csfx-cluster.enable = true;
           csfx-openbao.enable = true;
           csfx-console.enable = true;
+          csfx-hardening.enable = true;
+          csfx-sealed-boot.enable = true;
           csfx-garage.enable = true;
           csfx-binary-cache.enable = true;
           csfx-registry-mirror.enable = true;
@@ -149,6 +159,8 @@
         csfx-openbao = import ./modules/cluster/csfx-openbao.nix;
         csfx-ingress = import ./modules/control-plane/csfx-ingress.nix;
         csfx-console = import ./modules/node/csfx-console.nix;
+        csfx-hardening = import ./modules/node/csfx-hardening.nix;
+        csfx-sealed-boot = import ./modules/node/csfx-sealed-boot.nix;
         csfx-autoinstall = import ./modules/node/csfx-autoinstall.nix;
         update-units = import ./modules/update/update-units.nix;
       };
