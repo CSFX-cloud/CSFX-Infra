@@ -19,12 +19,7 @@ let
     exec ${grubSystem.config.system.build.installBootLoader} "$@"
   '';
 
-  sealedOnly = {
-    unitConfig = {
-      ConditionPathExists = [ marker ];
-      ConditionSecurity = [ "tpm2" ];
-    };
-  };
+  enrollState = "csfx-tpm-enroll";
 
   dataUnlockScript = pkgs.writeShellScript "csfx-data-unlock" ''
     set -euo pipefail
@@ -55,15 +50,6 @@ in
           enable = true;
           autoReboot = true;
         };
-        measuredBoot = {
-          enable = true;
-          pcrs = [ 7 ];
-          autoCryptenroll = {
-            enable = true;
-            device = rootDevice;
-            autoReboot = true;
-          };
-        };
       };
 
       initrd = {
@@ -80,10 +66,22 @@ in
     systemd.services = {
       generate-sb-keys.unitConfig.ConditionPathExists = [ marker ];
       prepare-sb-auto-enroll.unitConfig.ConditionPathExists = [ marker ];
-      systemd-pcrlock-make-policy = sealedOnly;
-      systemd-pcrlock-secureboot-policy = sealedOnly;
-      systemd-pcrlock-secureboot-authority = sealedOnly;
-      auto-cryptenroll.unitConfig.ConditionPathExists = [ marker rootDevice ];
+
+      csfx-tpm-enroll = {
+        description = "CSFX bind the root disk key to the secure boot state";
+        wantedBy = [ "multi-user.target" ];
+        unitConfig = {
+          ConditionPathExists = [ marker rootDevice "!/var/lib/${enrollState}/pcr7" ];
+          ConditionSecurity = [ "uefi-secureboot" "tpm2" ];
+        };
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          StateDirectory = enrollState;
+          ExecStart = "${config.systemd.package}/bin/systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --unlock-tpm2-device=auto --tpm2-pcrs=7 ${rootDevice}";
+          ExecStartPost = "${pkgs.coreutils}/bin/touch /var/lib/${enrollState}/pcr7";
+        };
+      };
 
       csfx-data-unlock = {
         description = "CSFX unlock the encrypted data partition";
@@ -97,7 +95,7 @@ in
         };
       };
 
-      csfx-disk-setup.after = [ "prepare-sb-auto-enroll.service" "auto-cryptenroll.service" "csfx-data-unlock.service" ];
+      csfx-disk-setup.after = [ "prepare-sb-auto-enroll.service" "csfx-tpm-enroll.service" "csfx-data-unlock.service" ];
     };
   };
 }
