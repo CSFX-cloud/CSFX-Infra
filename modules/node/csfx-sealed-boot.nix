@@ -65,6 +65,7 @@ in
     system.build.installBootLoader = lib.mkForce installBootLoader;
 
     systemd.services = {
+      growpart.unitConfig.ConditionPathExists = "!${rootDevice}";
       generate-sb-keys.unitConfig.ConditionPathExists = [ marker ];
       prepare-sb-auto-enroll.unitConfig.ConditionPathExists = [ marker ];
 
