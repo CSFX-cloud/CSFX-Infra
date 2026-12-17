@@ -94,7 +94,7 @@ let
 
   sealSealKey = ''
     seal_key() {
-      ${creds} encrypt --with-key=auto --name=${sealCredentialName} - ${sealCredential}.next
+      ${creds} encrypt --with-key=auto --tpm2-pcrs= --name=${sealCredentialName} - ${sealCredential}.next
       ${pkgs.coreutils}/bin/mv ${sealCredential}.next ${sealCredential}
     }
 
