@@ -10,6 +10,7 @@ FORBIDDEN_ENVIRONMENT='^(CSFX_CA_KEY_PEM|CSFX_CA_CERT_PEM|PATRONI_[A-Z_]*|ETCD_P
 FORBIDDEN_CREDENTIALS=(openbao-seal-key garage-env patroni-superuser-password patroni-replication-password etcd-peer-ca.crt etcd-peer-ca.key)
 SECRET_FILES=(
   /etc/csfx/openbao-seal-key
+  /etc/csfx/openbao-seal-key.cred
   /etc/csfx/openbao-init.json
   /etc/csfx/patroni-superuser-password
   /etc/csfx/patroni-replication-password
