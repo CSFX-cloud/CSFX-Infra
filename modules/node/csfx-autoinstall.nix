@@ -126,7 +126,22 @@ let
       EFI=0
     fi
 
-    if [ "$EFI" = "1" ] && [ -e /dev/tpmrm0 ]; then
+    SETUP_MODE=0
+    SETUP_MODE_VAR=/sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    if [ -r "$SETUP_MODE_VAR" ]; then
+      SETUP_MODE="$(${pkgs.coreutils}/bin/od -An -t u1 -j 4 -N 1 "$SETUP_MODE_VAR" | ${pkgs.coreutils}/bin/tr -d ' ')"
+    fi
+
+    if [ "$EFI" = "1" ] && [ "$SETUP_MODE" != "1" ]; then
+      echo "[WARN] firmware is not in secure boot setup mode, installing without secure boot and disk encryption disk=''${DISK}"
+      if ! grep -qw 'csfx.autoinstall=yes' /proc/cmdline \
+        && ! ${whiptail} --title "CSFX installer" --yesno "The firmware is not in Secure Boot setup mode.\n\nThis node will be installed without Secure Boot and without disk encryption. Choose No to stop, enable setup mode in the firmware and start again." 13 70 > /dev/tty; then
+        echo "[ERROR] installation aborted by user disk=''${DISK}"
+        exit 1
+      fi
+    fi
+
+    if [ "$SETUP_MODE" = "1" ] && [ -e /dev/tpmrm0 ]; then
       SEALED=1
       ROOT_NAME="${layout.rootPartLabel}"
       DATA_NAME="${layout.dataPartLabel}"
@@ -134,7 +149,7 @@ let
       SEALED=0
       ROOT_NAME=primary
       DATA_NAME=primary
-      echo "[WARN] no efi boot with a tpm2, root and data partitions stay unencrypted disk=''${DISK} efi=''${EFI}"
+      echo "[WARN] no tpm2 in setup mode, root and data partitions stay unencrypted disk=''${DISK} efi=''${EFI}"
     fi
 
     echo "[INFO] starting autoinstall disk=''${DISK} efi=''${EFI} sealed=''${SEALED}"
@@ -189,7 +204,7 @@ let
       ${pkgs.coreutils}/bin/install -d -m 0755 /mnt/etc/csfx
       ${pkgs.coreutils}/bin/install -m 0400 "$KEY_DIR/data.key" /mnt${layout.dataKeyFile}
     fi
-    if [ "$EFI" = "1" ]; then
+    if [ "$SETUP_MODE" = "1" ]; then
       ${pkgs.coreutils}/bin/touch /mnt/boot/${layout.secureBootMarker}
     fi
 
@@ -223,7 +238,7 @@ let
 
     echo "[INFO] verifying install"
     ${pkgs.util-linux}/bin/lsblk -o NAME,LABEL,PARTLABEL,FSTYPE,SIZE,MOUNTPOINT
-    if [ "$EFI" = "1" ]; then
+    if [ "$SETUP_MODE" = "1" ]; then
       ls /mnt/boot/EFI/BOOT/ 2>/dev/null && echo "[INFO] efi loader exists" || echo "[WARN] efi loader missing"
     else
       ls /mnt/boot/grub/grub.cfg 2>/dev/null && echo "[INFO] grub.cfg exists" || echo "[WARN] grub.cfg missing"
