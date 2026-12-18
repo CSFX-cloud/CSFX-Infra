@@ -73,6 +73,8 @@ in
           services = {
             csfx-root-guard = beforeSwitchRoot // {
               description = "CSFX verify the root filesystem is the unlocked disk";
+              requiredBy = beforeSwitchRoot.requiredBy ++ [ "initrd.target" ];
+              before = beforeSwitchRoot.before ++ [ "initrd.target" ];
               unitConfig = {
                 DefaultDependencies = false;
                 FailureAction = "poweroff-force";
