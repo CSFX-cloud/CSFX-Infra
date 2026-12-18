@@ -180,6 +180,7 @@ let
 
     set -a
     . ${config.services.csfx-cp.envFile}
+    CSFX_CA_CERT_PATH=/etc/csfx/ca.crt
     set +a
 
     output=$(${pkgs.coreutils}/bin/timeout 60 ${cfg.gatewayBinary} --local-join)
