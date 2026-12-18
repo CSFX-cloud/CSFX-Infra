@@ -1,5 +1,5 @@
 {
-  "version": "0.2.2-alpha.1083",
+  "version": "0.2.2-alpha.1084",
   "channel": "pre",
   "date": "2026-12-18",
   "breaking": [],
@@ -8,7 +8,7 @@
       {
         "type": "list",
         "items": [
-          "generate versions.nix in nixpkgs-fmt format for infra release prs"
+          "name the missing openbao credential when a service has no identity"
         ]
       }
     ]
