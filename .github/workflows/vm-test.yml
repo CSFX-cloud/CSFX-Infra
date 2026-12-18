@@ -69,7 +69,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v17
         if: steps.run.outputs.enabled == 'true'
 
-      - uses: DeterminateSystems/magic-nix-cache-action@v9
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
         if: steps.run.outputs.enabled == 'true'
         with:
           use-flakehub: false
