@@ -14,6 +14,8 @@ let
     "csfx-haproxy"
     "csfx-db-init"
     "csfx-migrate"
+    "csfx-openbao"
+    "csfx-openbao-init"
     "csfx-registry"
     "csfx-api-gateway"
   ];
@@ -29,6 +31,11 @@ let
       for marker in worker master-join-pending master-join-promote agent-join.env; do
         if [ -e "/etc/csfx/$marker" ]; then state=present; else state=absent; fi
         printf '  %-22s %s\n' "$marker" "$state"
+      done
+      printf '\nOpenBao material:\n'
+      for file in /etc/csfx/ca.crt /etc/csfx/openbao-init.json /etc/csfx/openbao-*-client.crt; do
+        if [ -s "$file" ]; then state=present; elif [ -e "$file" ]; then state=empty; else state=absent; fi
+        printf '  %-40s %s\n' "$file" "$state"
       done
       printf '\nAgent registration:\n'
       ${pkgs.jq}/bin/jq -r '"  id " + .agent_id + "\n  gateway " + .gateway_url' \
