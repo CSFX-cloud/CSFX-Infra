@@ -93,6 +93,14 @@ let
         assert not broken, f"units unstable after upgrade: {broken}"
 
 
+    def rebase_restarts(baseline):
+        booted = snapshot()
+        return {
+            unit: (booted[unit][1] if unit in booted else restarts, kind)
+            for unit, (restarts, kind) in baseline.items()
+        }
+
+
     def assert_state_intact():
         machine.succeed(f"test \"$(cat {SENTINEL_FILE})\" = sentinel")
         machine.succeed("test -f /var/lib/csfx-data/csfx/.setup-complete")
@@ -127,8 +135,9 @@ let
     machine.start()
     wait_healthy()
     machine.succeed("readlink /run/current-system | grep -F \"$(readlink -f /nix/var/nix/profiles/system)\"")
+    rebooted = rebase_restarts(baseline)
     time.sleep(SETTLE_SECONDS)
-    assert_stable(baseline)
+    assert_stable(rebooted)
     assert_state_intact()
   '';
 in
