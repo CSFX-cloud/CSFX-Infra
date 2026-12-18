@@ -140,6 +140,16 @@
           previous = csfx-prev.nixosConfigurations.csfx-node;
           current = self.nixosConfigurations.csfx-node;
         };
+
+        fresh-install = import ./tests/fresh-install.nix {
+          inherit pkgs;
+          node = self.nixosConfigurations.csfx-node;
+        };
+      };
+
+      checks.aarch64-linux.fresh-install = import ./tests/fresh-install.nix {
+        pkgs = nixpkgs.legacyPackages.aarch64-linux;
+        node = self.nixosConfigurations.csfx-node-arm64;
       };
 
       devShells.${system}.default = pkgs.mkShell {

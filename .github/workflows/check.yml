@@ -3,11 +3,23 @@ name: Check
 on:
   pull_request:
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   upgrade-test:
-    uses: ./.github/workflows/upgrade-test.yml
+    uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
+      check: upgrade-n1-to-n
+      previous-release: true
+
+  fresh-install:
+    uses: ./.github/workflows/vm-test.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+      check: fresh-install
 
   nix-check:
     name: Nix flake check
