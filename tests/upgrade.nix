@@ -1,7 +1,7 @@
 { pkgs, previous, current }:
 
 let
-  testNode = import ./lib/test-node.nix { inherit pkgs; };
+  testNode = import ./lib/test-node.nix;
 
   upgradeScript = testNode.checks + ''
 

@@ -2,4 +2,4 @@
 
 ## Fixed
 
-- generate versions.nix in nixpkgs-fmt format for infra release prs
+- name the missing openbao credential when a service has no identity
