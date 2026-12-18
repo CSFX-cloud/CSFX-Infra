@@ -314,7 +314,7 @@ in
         description = "CSFX Control Plane readiness check";
         wantedBy = [ "multi-user.target" ];
         after = [ "csfx-api-gateway.service" ];
-        requires = [ "csfx-api-gateway.service" ];
+        wants = [ "csfx-api-gateway.service" ];
         unitConfig.ConditionPathExists = config.services.csfx-cp.controlPlaneConditions;
         serviceConfig = {
           Type = "oneshot";
