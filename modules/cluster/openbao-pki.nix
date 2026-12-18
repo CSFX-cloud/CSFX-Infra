@@ -250,8 +250,14 @@ let
           echo "[WARN] cluster pki setup deferred, this node is an openbao standby"
           exit 0
         fi
+        session=$(${coreutils}/mktemp -d /run/csfx-openbao/pki-session.XXXXXX)
+        ${coreutils}/install -m 0600 ${paths.tlsDir}/server.crt "$session/client.crt"
+        ${coreutils}/install -m 0600 ${paths.tlsDir}/server.key "$session/client.key"
+        PKI_CERT="$session/client.crt"
+        PKI_KEY="$session/client.key"
+        trap '${coreutils}/rm -rf "$session"' EXIT
         PKI_TOKEN=$(root_token)
-        trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
+        trap 'pki_bao token revoke -self > /dev/null 2>&1 || true; ${coreutils}/rm -rf "$session"' EXIT
 
         enable_mount() {
           local path="$1" type="$2"
@@ -356,6 +362,7 @@ let
 
         pki_bao token revoke -self > /dev/null
         trap - EXIT
+        ${coreutils}/rm -rf "$session"
         printf '%s' "$marker" > ${paths.markerFile}
         echo "[INFO] openbao pki configured"
         ${pkgs.systemd}/bin/systemctl --no-block restart csfx-openbao.service
