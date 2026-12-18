@@ -1,5 +1,6 @@
 import time
 
+PKI_ISOLATION = "csfx-pki-isolation"
 HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/public-key"
 SETTLE_SECONDS = 60
 AGENT_CONFIG = "/var/lib/csfx-agent/config.json"

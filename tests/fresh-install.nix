@@ -1,7 +1,7 @@
 { pkgs, node }:
 
 let
-  testNode = import ./lib/test-node.nix { inherit pkgs; };
+  testNode = import ./lib/test-node.nix;
 in
 pkgs.testers.runNixOSTest {
   name = "csfx-fresh-install";

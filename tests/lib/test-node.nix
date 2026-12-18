@@ -1,12 +1,16 @@
-{ pkgs }:
-
 {
   modulesOf = system: system._module.args.modules;
   versionsOf = system: system._module.specialArgs.versions;
 
   host = { lib, pkgs, ... }: {
     networking.hostName = lib.mkForce "machine";
-    environment.systemPackages = [ pkgs.curl pkgs.etcd pkgs.jq pkgs.openssl ];
+    environment.systemPackages = [
+      pkgs.curl
+      pkgs.etcd
+      pkgs.jq
+      pkgs.openssl
+      (pkgs.writeShellScriptBin "csfx-pki-isolation" (builtins.readFile ../pki-isolation.sh))
+    ];
 
     virtualisation = {
       memorySize = 4096;
@@ -31,7 +35,5 @@
     };
   };
 
-  checks = ''
-    PKI_ISOLATION = "${pkgs.bash}/bin/bash ${../pki-isolation.sh}"
-  '' + builtins.readFile ./checks.py;
+  checks = builtins.readFile ./checks.py;
 }
