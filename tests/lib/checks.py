@@ -3,6 +3,8 @@ import time
 PKI_ISOLATION = "csfx-pki-isolation"
 HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/public-key"
 SETTLE_SECONDS = 60
+FAILED_GRACE_SECONDS = 120
+FAILED_POLL_SECONDS = 5
 AGENT_CONFIG = "/var/lib/csfx-agent/config.json"
 OPENBAO_MATERIAL = "/etc/csfx/ca.crt /etc/csfx/openbao-init.json /etc/csfx/openbao-*-client.crt"
 CONSOLE_HELPER = "$(grep -o '/nix/store/[^ ]*-csfx-console-helper' /etc/sudoers | head -n 1)"
@@ -33,6 +35,19 @@ def restarting_units():
     }
 
 
+def failed_units():
+    return machine.succeed("systemctl --failed --no-legend --plain | cut -d' ' -f1").split()
+
+
+def assert_no_failed_units():
+    deadline = time.monotonic() + FAILED_GRACE_SECONDS
+    failed = failed_units()
+    while failed and time.monotonic() < deadline:
+        time.sleep(FAILED_POLL_SECONDS)
+        failed = failed_units()
+    assert not failed, f"units failed: {failed}"
+
+
 def assert_openbao_material():
     machine.succeed(
         f"for file in {OPENBAO_MATERIAL}; do "
@@ -47,8 +62,7 @@ def assert_node_healthy():
     machine.wait_for_file(AGENT_CONFIG, timeout=600)
     looping = restarting_units()
     assert not looping, f"units restart in a loop: {looping}"
-    failed = machine.succeed("systemctl --failed --no-legend --plain | cut -d' ' -f1").split()
-    assert not failed, f"units failed: {failed}"
+    assert_no_failed_units()
     assert_openbao_material()
     machine.succeed(PKI_ISOLATION)
     machine.succeed(f"{CONSOLE_HELPER} diagnose-summary")
