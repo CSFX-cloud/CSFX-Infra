@@ -7,6 +7,11 @@ on:
     paths:
       - "versions.nix"
   workflow_dispatch:
+    inputs:
+      force-release:
+        description: "Publish even if the upgrade gate fails (fresh install gate still required)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -188,6 +193,12 @@ jobs:
     name: Resolve release channel
     runs-on: ubuntu-latest
     needs: [build, closure, upgrade-gate, fresh-install-gate]
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && needs.closure.result == 'success'
+      && needs.fresh-install-gate.result == 'success'
+      && (needs.upgrade-gate.result == 'success' || inputs.force-release)
     outputs:
       is_full_release: ${{ steps.channel.outputs.is_full_release }}
     steps:
@@ -207,7 +218,7 @@ jobs:
     name: Publish dev ISOs
     runs-on: ubuntu-latest
     needs: version-check
-    if: needs.version-check.outputs.is_full_release == 'false'
+    if: "!cancelled() && needs.version-check.result == 'success' && needs.version-check.outputs.is_full_release == 'false'"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -258,7 +269,7 @@ jobs:
     name: Publish ISOs to Release
     runs-on: ubuntu-latest
     needs: version-check
-    if: needs.version-check.outputs.is_full_release == 'true'
+    if: "!cancelled() && needs.version-check.result == 'success' && needs.version-check.outputs.is_full_release == 'true'"
     steps:
       - uses: actions/checkout@v7
 
