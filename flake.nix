@@ -41,6 +41,7 @@
         self.nixosModules.csfx-registry-mirror
         self.nixosModules.csfx-site-registry
         self.nixosModules.update-units
+        self.nixosModules.csfx-branding
       ];
 
       nodeConfig = _: {
@@ -174,6 +175,7 @@
         csfx-sealed-boot = import ./modules/node/csfx-sealed-boot.nix;
         csfx-autoinstall = import ./modules/node/csfx-autoinstall.nix;
         update-units = import ./modules/update/update-units.nix;
+        csfx-branding = import ./modules/branding/csfx-branding.nix;
       };
 
       nixosConfigurations = {
@@ -195,6 +197,7 @@
           modules = [
             "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
             self.nixosModules.csfx-autoinstall
+            self.nixosModules.csfx-branding
             (isoConfig self.nixosConfigurations.csfx-node "csfx-node.iso")
           ];
         };
@@ -207,6 +210,7 @@
           modules = [
             "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
             self.nixosModules.csfx-autoinstall
+            self.nixosModules.csfx-branding
             (isoConfig self.nixosConfigurations.csfx-node-arm64 "csfx-node-arm64.iso")
           ];
         };
