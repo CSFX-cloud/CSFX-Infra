@@ -7,6 +7,11 @@ on:
     paths:
       - "versions.nix"
   workflow_dispatch:
+    inputs:
+      force-release:
+        description: "Publish even if the upgrade gate fails (fresh install gate still required); a merged pull request labeled force-release does the same"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -184,10 +189,46 @@ jobs:
           path: closure-out/*
           retention-days: 3
 
+  release-override:
+    name: Resolve release override
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      force: ${{ steps.override.outputs.force }}
+    steps:
+      - name: Check for a force release request
+        id: override
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_INPUT: ${{ inputs.force-release }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$FORCE_INPUT" = "true" ]; then
+            echo "[WARN] force release requested by workflow input"
+            echo "force=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LABELS=$(gh api "repos/${REPOSITORY}/commits/${SHA}/pulls" --jq '[.[].labels[].name] | join(",")')
+          if [[ ",${LABELS}," == *",force-release,"* ]]; then
+            echo "[WARN] force release requested by pull request label"
+            echo "force=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "force=false" >> "$GITHUB_OUTPUT"
+          fi
+
   version-check:
     name: Resolve release channel
     runs-on: ubuntu-latest
-    needs: [build, closure, upgrade-gate, fresh-install-gate]
+    needs: [build, closure, upgrade-gate, fresh-install-gate, release-override]
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && needs.closure.result == 'success'
+      && needs.fresh-install-gate.result == 'success'
+      && (needs.upgrade-gate.result == 'success' || needs.release-override.outputs.force == 'true')
     outputs:
       is_full_release: ${{ steps.channel.outputs.is_full_release }}
     steps:
@@ -207,7 +248,7 @@ jobs:
     name: Publish dev ISOs
     runs-on: ubuntu-latest
     needs: version-check
-    if: needs.version-check.outputs.is_full_release == 'false'
+    if: "!cancelled() && needs.version-check.result == 'success' && needs.version-check.outputs.is_full_release == 'false'"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -258,7 +299,7 @@ jobs:
     name: Publish ISOs to Release
     runs-on: ubuntu-latest
     needs: version-check
-    if: needs.version-check.outputs.is_full_release == 'true'
+    if: "!cancelled() && needs.version-check.result == 'success' && needs.version-check.outputs.is_full_release == 'true'"
     steps:
       - uses: actions/checkout@v7
 
