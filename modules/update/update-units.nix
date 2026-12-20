@@ -12,7 +12,12 @@ in
 
     releasePublicKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      description = "Nix style public keys (name:base64) trusted to sign releases, manifests and closures; list old and new key during a rotation";
+      description = "Nix style public keys (name:base64) of the CI release key, trusted to sign manifests and closures; list old and new key during a rotation";
+    };
+
+    releaseOfflinePublicKeys = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      description = "Nix style public keys (name:base64) of the offline release key; every manifest needs a signature from this set and one from releasePublicKeys";
     };
 
     releaseBaseUrl = lib.mkOption {
@@ -26,6 +31,7 @@ in
     nix.settings.trusted-public-keys = cfg.releasePublicKeys;
 
     environment.etc."csfx/release-public-key".text = lib.concatStringsSep "\n" cfg.releasePublicKeys;
+    environment.etc."csfx/release-offline-public-key".text = lib.concatStringsSep "\n" cfg.releaseOfflinePublicKeys;
 
     systemd = {
       services.csfx-apply-update = {
