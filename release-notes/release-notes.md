@@ -1,35 +1,20 @@
-**Pre-release** - 2026-12-19
+**Pre-release** - 2026-12-20
 
 ## New
 
-- mark redacted span attributes in the trace view
-- redact secrets and personal data before storing spans
-- add redaction and anonymization rules for span data
-- filter latency and tracing pages by resource group
-- send ingress gateway traces through the agent relay
-- point workload otel trace exporters at the agent relay
-- relay workload otlp trace exports from the agent to the gateway
-- serve latency percentiles and trace queries scoped to resource groups
-- store agent forwarded workload traces in the gateway
-- decode otlp trace exports into span rows
-- expire trace spans in the retention loop
-- add trace spans table for workload traces
-- open trace view in a full width side drawer
-- add sentry style span tree view to latency and tracing pages
-- add latency and tracing monitoring pages to the app
+- require ci and offline signatures on release manifests
+- select backup type and back up single services in the console
+- add full and incremental backup kinds to exports
+- add vault settings page to the dashboard
+- add dedicated permissions for vault creation and grants
+- add vault settings endpoint
+- enforce organization secret name rule in the gateway
 
 ## Improved
 
 - apply cargo fmt and clippy fixes
-- use muted span category colors and cleaner trace drawer framing
+- extract shared system settings upsert
 
 ## Fixed
 
-- validate trace ids and cap trace listing offsets
-- escape like wildcards in trace id prefix searches
-- index trace spans by trace id for cross group lookups
-- log tenant triggered trace export rejections at debug level
-- refuse compressed trace exports and ask sdks not to compress
-- rate limit trace exports per resource group in the agent relay
-- bound otlp decoding by span count, attribute size and time window
-- scope trace span keys to their resource group
+- fall back to a full backup when the base export cannot be reused
