@@ -21,132 +21,132 @@
   };
   siteBuilderImage = "ghcr.io/csfx-cloud/csfx-site-builder@sha256:e260f46e1437669eb3979d2151a472ee89741b35a290a090c17e75e1326dd4ea";
   csfx = {
-    version = "0.2.2-alpha.1086";
+    version = "0.2.2-alpha.1087";
     agent = {
       amd64 = {
-        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-agent-amd64";
-        sha256 = "3f2310bd608f2577b9e21f5337475653ebc76645b9250e9fae69716b164d061d";
+        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-agent-amd64";
+        sha256 = "f04d58821c9c4d2fb4d1d730c3a3b4ccd8b06aa3729b29d9f2d506ac64fbf177";
       };
       arm64 = {
-        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-agent-arm64";
-        sha256 = "2cb4d218c2902cb243630254391d691276ef69ac04883b5d877fd3e7f2a7c3f9";
+        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-agent-arm64";
+        sha256 = "4d76cf6b993b08216aa3af648270649e30e3e79789472a222e04d5247e25c9a9";
       };
     };
     guestInit = {
       amd64 = {
-        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-guest-init-amd64";
+        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-guest-init-amd64";
         sha256 = "fb6d179266eb92d32c93c89b5665d2e1c141876c2bcc06434ff7c17e442e690f";
       };
       arm64 = {
-        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-guest-init-arm64";
+        url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-guest-init-arm64";
         sha256 = "952e0d4634884fc417e2cdc75e67ce206c2b04e615f7ddbcc43391ecc7718bd1";
       };
     };
     controlPlane = {
       migrate = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-csfx-migrate-amd64";
-          sha256 = "b39e8d4e9c107db48e798ae546438d47b818cadb67ca426c14cf351ffc38983d";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-csfx-migrate-amd64";
+          sha256 = "c489a08c3308eac26c8af5374f720553797e7b85cc2193fb69a9733a44c50cc7";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-csfx-migrate-arm64";
-          sha256 = "cd7fbb7c451acccd4c68e28435aa93f722ef09f99d2b3cb90eaac2abd42b3cd7";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-csfx-migrate-arm64";
+          sha256 = "ba623d283e6917e518fed8cce54a5bb16aac4b9fc628bf370003e2646f6c0628";
         };
       };
       api-gateway = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-api-gateway-amd64";
-          sha256 = "0ff0d508b34479c015eb0d1ec604a321d0fdcb0717c4b0247be63f9c59fa85e2";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-api-gateway-amd64";
+          sha256 = "b3f332c14521ffe5624bce97c38b88ea7d6027f77372e18d1ed02fff3e93544f";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-api-gateway-arm64";
-          sha256 = "d8b88755657ede23af1f2028f261bea717c802dd0e155d7234d17c0651bdc7fb";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-api-gateway-arm64";
+          sha256 = "af518a91f4a91bc80d3f2e139f0a89c6e385ea3d05f49ec181996a7e5fa8c644";
         };
       };
       registry = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-registry-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-registry-amd64";
           sha256 = "c3e5673fcd2db2a3009f3c1b3cded5e2577ef495c9b348b8b41b1346825fcbf0";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-registry-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-registry-arm64";
           sha256 = "e25152dbdcb12d325cfcad858687cec1943325181b1f2cd26e87fdbec6c64353";
         };
       };
       scheduler = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-scheduler-amd64";
-          sha256 = "3a14da9915f5dc846339063f598fe2171c884ac70f0a3fa015f9ada6cec03e78";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-scheduler-amd64";
+          sha256 = "468804a713f124961e96e3ac9087e5872358e3a6b0ce00ce2c4a2571844485c0";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-scheduler-arm64";
-          sha256 = "7ab6be2b3f4e144e003884c434e01e5343fff9a84f1b461c4a33229da451dc9e";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-scheduler-arm64";
+          sha256 = "9d2a186ee1fb6a0613d5decf2710333a667db6e962fb6fbfe07e5a5e0bc68573";
         };
       };
       volume-manager = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-volume-manager-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-volume-manager-amd64";
           sha256 = "896c98707fa496477865f368d3df1efe84c873e75ad84015c889edd756f1cea6";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-volume-manager-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-volume-manager-arm64";
           sha256 = "5ab722eb00d03b7848b4307f15dfb070c46ca456c1db3c973730ea72bbfd5ee6";
         };
       };
       failover-controller = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-failover-controller-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-failover-controller-amd64";
           sha256 = "8d18f8a8de535872eeb967d46209df1217655f17c6543c9249d7832ca8775701";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-failover-controller-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-failover-controller-arm64";
           sha256 = "b57529ea662d6e60ea86275aab824d28d38bb6184dce342475fc951ee4eba8bf";
         };
       };
       sdn-controller = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-sdn-controller-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-sdn-controller-amd64";
           sha256 = "d022a2200d46b2c1e48a370849c13c71a4277ce3b8771787cf7b3557df7a73b9";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-sdn-controller-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-sdn-controller-arm64";
           sha256 = "fca80538a56caf4aa93f8fe95c291212f51a545ee37be4dea8dbaf5ffd43a807";
         };
       };
       object-storage = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-object-storage-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-object-storage-amd64";
           sha256 = "c9d696f2abc38d8f54255d5095ce8612636480c0150704deb2adab42a4b284df";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-object-storage-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-object-storage-arm64";
           sha256 = "60fd66734f20dc622ce0aada9bc96e1b5621c8c44d3cf11008f2efc2d828fe46";
         };
       };
       site-builder = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-site-builder-amd64";
-          sha256 = "651b1d8692ce040857ef842b5e204d9d291e020fad21c415f4d40ec9c71c98f5";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-site-builder-amd64";
+          sha256 = "94f182e8d340ca3ba355994d296610f245250a7954f251bb995c45f28cdcdfd4";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-cp-site-builder-arm64";
-          sha256 = "a2ffd85ae39ae6cb66cedf044cabd0733323853d8321d2de884cff5233d79997";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-cp-site-builder-arm64";
+          sha256 = "98ba076f3fe2027d0511eafee829f575a95a7abd2fb0e31fb6917aa688875e69";
         };
       };
       csfx-updater = {
         amd64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-updater-amd64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-updater-amd64";
           sha256 = "ab3341941d0df7ed6c373cf1b92842756728fc950c73a4e443b2fabd1aa9e5fa";
         };
         arm64 = {
-          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-updater-arm64";
+          url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-updater-arm64";
           sha256 = "df8461bfbbe8e7682e688f1086a5d7952d8019dcb9b056ade626de0a4d291b34";
         };
       };
     };
     frontend = {
-      url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1086/csfx-frontend.tar.gz";
-      sha256 = "635d6c0ebdc41a5d9f0da2aeb2a04b6b3733532585f27d88fa3d423d742a228d";
+      url = "https://github.com/CSFX-cloud/CSFX-Core/releases/download/v0.2.2-alpha.1087/csfx-frontend.tar.gz";
+      sha256 = "7e4d056a08bfb8d4bf6c696b5b467a6853f384471475111c13a157cfc6b8bd84";
     };
   };
 }

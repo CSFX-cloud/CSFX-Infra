@@ -2,19 +2,11 @@
 
 ## New
 
-- require ci and offline signatures on release manifests
-- select backup type and back up single services in the console
-- add full and incremental backup kinds to exports
-- add vault settings page to the dashboard
-- add dedicated permissions for vault creation and grants
-- add vault settings endpoint
-- enforce organization secret name rule in the gateway
-
-## Improved
-
-- apply cargo fmt and clippy fixes
-- extract shared system settings upsert
+- add login requirement toggle to gateway route form
+- add ingress auth endpoints with cross-host session handoff
+- route protected ingress hosts through a forward auth middleware
+- add auth_required flag to ingress routes
 
 ## Fixed
 
-- fall back to a full backup when the base export cannot be reused
+- always set the secure flag on the ingress session cookie
