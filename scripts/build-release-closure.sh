@@ -42,9 +42,5 @@ jq -n --arg version "$version" --arg arch "$arch" --arg toplevel "$toplevel" --a
 
 : > "${manifest}.sig"
 for signing_key in "${key_files[@]}"; do
-  seed_hex=$(cut -d: -f2 "$signing_key" | base64 -d | head -c 32 | xxd -p -c 64)
-  printf '302e020100300506032b657004220420%s' "$seed_hex" | xxd -r -p | openssl pkey -inform DER -outform PEM -out "$work/signing.pem"
-  openssl pkeyutl -sign -inkey "$work/signing.pem" -rawin -in "$manifest" -out "$work/manifest.sig"
-  base64 -w0 "$work/manifest.sig" >> "${manifest}.sig"
-  printf '\n' >> "${manifest}.sig"
+  "$(dirname "$0")/sign-manifest.sh" "$manifest" "$signing_key"
 done
