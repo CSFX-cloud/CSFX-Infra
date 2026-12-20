@@ -316,7 +316,7 @@ let
     export BAO_CLIENT_CERT="${tlsDir}/server.crt"
     export BAO_CLIENT_KEY="${tlsDir}/server.key"
     if ${pkgs.openssl}/bin/openssl x509 -noout -ext subjectAltName -in ${tlsDir}/server.crt 2> /dev/null \
-      | ${pkgs.gnugrep}/bin/grep -q 'DNS:openbao.csfx.invalid'; then
+      | ${pkgs.gnugrep}/bin/grep 'DNS:openbao.csfx.invalid' > /dev/null; then
       export BAO_TLS_SERVER_NAME="openbao.csfx.invalid"
     fi
     umask 077
@@ -348,7 +348,7 @@ let
 
     if ! initialized; then
       outcome=$(printf 'create("${initLockKey}") = "0"\n\nput ${initLockKey} "'"$node_name"'"\n\n\n' \
-        | ${etcd.etcdctl} txn | ${pkgs.coreutils}/bin/head -n 1)
+        | ${etcd.etcdctl} txn | ${pkgs.gnused}/bin/sed -n 1p)
       holder=$(${etcd.etcdctl} get ${initLockKey} --print-value-only)
       if [ "$outcome" != "SUCCESS" ] && [ "$holder" != "$node_name" ]; then
         echo "[INFO] openbao initialized by another master action=join holder=$holder"
@@ -472,6 +472,7 @@ in
 
         csfx-openbao-reconcile = {
           description = "CSFX OpenBao configuration reconciliation";
+          after = [ "csfx-openbao-init.service" ];
           path = [ pkgs.bash ];
           environment.HOME = runDir;
           unitConfig.ConditionPathExists = cp.controlPlaneConditions;
