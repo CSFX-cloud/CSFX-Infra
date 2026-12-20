@@ -81,6 +81,7 @@ in
               };
               serviceConfig = {
                 Type = "oneshot";
+                RemainAfterExit = true;
                 StandardOutput = "journal+console";
                 TimeoutStartSec = "infinity";
               };
@@ -110,6 +111,7 @@ in
               environment.SYSTEMD_FORCE_MEASURE = "1";
               serviceConfig = {
                 Type = "oneshot";
+                RemainAfterExit = true;
                 StandardOutput = "journal+console";
                 ExecStart = "${pcrExtend} --pcr=15 csfx-leave-initrd";
               };
