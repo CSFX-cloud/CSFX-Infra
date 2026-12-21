@@ -38,16 +38,20 @@ let
     chmod +x $out/bin/csfx-guest-init
   '';
 
-  cephEnvironment = lib.optionalAttrs (cfg.cephMonHosts != "")
-    {
+  localVolumeDir = "/var/lib/csfx-agent/volumes";
+
+  volumeEnvironment =
+    if cfg.cephMonHosts != "" then {
       CEPH_MON_HOSTS = cfg.cephMonHosts;
       CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
+    } else {
+      CSFX_LOCAL_VOLUME_DIR = localVolumeDir;
     };
 
   rbdUnit = action: {
     description = "CSFX rbd ${action} of %I";
-    path = lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
-    environment = cephEnvironment;
+    path = [ pkgs.util-linux ] ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
+    environment = volumeEnvironment;
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${cfg.package}/bin/csfx-agent --rbd ${action} %I";
@@ -169,7 +173,7 @@ in
     cephMonHosts = lib.mkOption {
       type = lib.types.str;
       default = "";
-      description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Leave empty to disable RBD volume support.";
+      description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Leave empty to back volumes with loop devices on local image files.";
     };
 
     cephClientName = lib.mkOption {
@@ -240,6 +244,7 @@ in
     services.udev.extraRules = lib.mkIf (cfg.enableFirecracker || cfg.enableQemu) ''
       KERNEL=="kvm", GROUP="kvm", MODE="0660"
       SUBSYSTEM=="block", KERNEL=="rbd[0-9]*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
+      SUBSYSTEM=="block", KERNEL=="loop[0-9]*", ATTR{loop/backing_file}=="${localVolumeDir}/*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
     '';
 
     security = {
@@ -369,7 +374,7 @@ in
             CSFX_WG_ENDPOINT = cfg.wgEndpoint;
           } // lib.optionalAttrs (cfg.advertiseInterface != null) {
             CSFX_ADVERTISE_INTERFACE = cfg.advertiseInterface;
-          } // cephEnvironment // lib.optionalAttrs cfg.enableFirecracker {
+          } // volumeEnvironment // lib.optionalAttrs cfg.enableFirecracker {
             CSFX_FIRECRACKER_BIN_PATH = "${firecrackerRelease}/bin/firecracker";
           } // lib.optionalAttrs cfg.enableQemu {
             CSFX_QEMU_BIN_PATH = "${pkgs.qemu_kvm}/bin/${qemuSystemBinary}";
@@ -406,7 +411,7 @@ in
             ProtectHome = true;
             PrivateTmp = true;
             PrivateDevices = true;
-            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" ];
+            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" ] ++ lib.optional (cfg.cephMonHosts == "") "block-loop rw";
             TemporaryFileSystem = "/var/lib/csfx-agent:ro";
             BindPaths = [ "/dev/kvm" "/dev/net/tun" "/var/lib/csfx-agent/qemu/%i" ];
             ProtectKernelTunables = true;
