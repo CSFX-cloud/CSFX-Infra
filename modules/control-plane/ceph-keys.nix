@@ -73,6 +73,12 @@ let
         ;;
       osd-out) osd_id "$agent"; issuer osd out "$agent" > /dev/null 2>&1 || refuse "osd out failed"; exit 0 ;;
       osd-in) osd_id "$agent"; issuer osd in "$agent" > /dev/null 2>&1 || refuse "osd in failed"; exit 0 ;;
+      osd-reweight)
+        osd_id "$agent"
+        [[ "$pools" =~ ^[0-9]{1,6}\.[0-9]{5}$ ]] || refuse "invalid crush weight"
+        issuer osd crush reweight "osd.$agent" "$pools" > /dev/null 2>&1 || refuse "osd reweight failed"
+        exit 0
+        ;;
       osd-safe)
         osd_id "$agent"
         if issuer osd safe-to-destroy "$agent" > /dev/null 2>&1; then echo yes; else echo no; fi
