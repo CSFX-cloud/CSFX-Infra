@@ -73,7 +73,7 @@ let
         machine.wait_for_file("/var/lib/csfx-data/csfx/.setup-complete")
         machine.succeed(f"echo sentinel > {SENTINEL_FILE}")
         machine.succeed("sha256sum /etc/csfx/cp.env > /root/cp-env.sha256")
-        machine.wait_until_succeeds("ETCDCTL_API=3 etcdctl put /csfx/test/sentinel sentinel")
+        machine.wait_until_succeeds("csfx-etcdctl put /csfx/test/sentinel sentinel")
         baseline = settled_units()
         assert baseline, "no service was stable before the upgrade"
 

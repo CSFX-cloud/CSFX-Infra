@@ -2,7 +2,8 @@
 
 let
   cfg = config.services.csfx-cp;
-  enabled = cfg.enable && cfg.ceph.monHosts != "";
+  external = cfg.ceph.monHosts != "";
+  cephEnv = "/etc/csfx/ceph.env";
   managerClient = "csfx-volume-manager";
   directory = "/etc/csfx/ceph";
   managerKeyring = "${directory}/volume-manager.keyring";
@@ -18,30 +19,90 @@ let
     issuer() {
       local name
       name=$(${pkgs.gnused}/bin/sed -n 's/^\[\(client\.[^]]*\)\]$/\1/p' ${issuerKeyring} | ${pkgs.coreutils}/bin/head -n1)
-      ${pkgs.ceph-client}/bin/ceph -m ${lib.escapeShellArg cfg.ceph.monHosts} \
+      ${pkgs.ceph-client}/bin/ceph ${lib.optionalString external "-m ${lib.escapeShellArg cfg.ceph.monHosts}"} \
         --keyring ${issuerKeyring} --name "$name" --connect-timeout 30 "$@"
+    }
+  '';
+
+  managerCaps = ''
+    manager_client() {
+      issuer auth get-or-create client.${managerClient} > /dev/null
+      issuer auth caps client.${managerClient} mgr 'profile rbd' osd 'profile rbd' \
+        mon 'profile rbd, allow command "status", allow command "osd pool create", allow command "osd pool set", allow command "osd pool application enable"' > /dev/null
     }
   '';
 
   clientScript = pkgs.writeShellScript "csfx-ceph-client" ''
     ${issuer}
+    ${managerCaps}
     umask 077
     ${pkgs.coreutils}/bin/mkdir -p ${directory}
-    client=client.${managerClient}
-    issuer auth get-or-create "$client" > /dev/null
-    issuer auth caps "$client" mgr 'profile rbd' osd 'profile rbd' \
-      mon 'profile rbd, allow command "status", allow command "osd pool create", allow command "osd pool set", allow command "osd pool application enable"' > /dev/null
-    issuer auth get "$client" -o ${managerKeyring}
+    manager_client
+    issuer auth get client.${managerClient} -o ${managerKeyring}
   '';
 
   keyScript = pkgs.writeShellScript "csfx-ceph-key" ''
     ${issuer}
+    ${managerCaps}
     read -r verb agent pools || true
 
     refuse() {
       echo "error $1"
       exit 0
     }
+
+    osd_id() {
+      [[ "$1" =~ ^[0-9]{1,6}$ ]] || refuse "invalid osd id"
+    }
+
+    case "$verb" in
+      fsid)
+        fsid=$(${pkgs.gnused}/bin/sed -n 's/^CEPH_FSID=//p' ${cephEnv} 2> /dev/null || true)
+        [ -n "$fsid" ] || refuse "no ceph cluster secrets on this node"
+        printf '%s\n' "$fsid"
+        exit 0
+        ;;
+      status) issuer status --format json || refuse "status unavailable"; exit 0 ;;
+      mon-ls) issuer mon dump --format json || refuse "mon dump failed"; exit 0 ;;
+      osd-ls) issuer osd ls --format json || refuse "osd ls failed"; exit 0 ;;
+      osd-new)
+        [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || refuse "invalid osd uuid"
+        [[ "$pools" =~ ^[A-Za-z0-9+/=]{40}$ ]] || refuse "invalid osd key"
+        printf '{"cephx_secret": "%s"}' "$pools" | issuer osd new "$agent" -i - || refuse "osd creation failed"
+        exit 0
+        ;;
+      osd-out) osd_id "$agent"; issuer osd out "$agent" > /dev/null 2>&1 || refuse "osd out failed"; exit 0 ;;
+      osd-in) osd_id "$agent"; issuer osd in "$agent" > /dev/null 2>&1 || refuse "osd in failed"; exit 0 ;;
+      osd-reweight)
+        osd_id "$agent"
+        [[ "$pools" =~ ^[0-9]{1,6}\.[0-9]{5}$ ]] || refuse "invalid crush weight"
+        issuer osd crush reweight "osd.$agent" "$pools" > /dev/null 2>&1 || refuse "osd reweight failed"
+        exit 0
+        ;;
+      osd-safe)
+        osd_id "$agent"
+        if issuer osd safe-to-destroy "$agent" > /dev/null 2>&1; then echo yes; else echo no; fi
+        exit 0
+        ;;
+      osd-purge)
+        osd_id "$agent"
+        issuer osd down "$agent" > /dev/null 2>&1 || true
+        issuer osd purge "$agent" --yes-i-really-mean-it > /dev/null 2>&1 || refuse "osd purge failed"
+        echo "[INFO] ceph osd purged osd=$agent" >&2
+        exit 0
+        ;;
+      mon-remove)
+        [[ "$agent" =~ ^[a-z0-9]{1,32}$ ]] || refuse "invalid monitor name"
+        issuer mon remove "$agent" > /dev/null 2>&1 || refuse "monitor removal failed"
+        echo "[INFO] ceph monitor removed mon=$agent" >&2
+        exit 0
+        ;;
+      manager-key)
+        manager_client || refuse "manager client creation failed"
+        issuer auth get client.${managerClient} || refuse "manager key lookup failed"
+        exit 0
+        ;;
+    esac
 
     [[ "$agent" =~ ^[0-9a-f]{32}$ ]] || refuse "invalid node id"
     client=client.csfx-node-$agent
@@ -75,29 +136,11 @@ let
 in
 {
   config = lib.mkMerge [
-    (lib.mkIf enabled {
+    (lib.mkIf cfg.enable {
       users.groups.${group} = { };
 
       systemd = {
         services = {
-          csfx-ceph-client = {
-            description = "CSFX Ceph client of the volume manager";
-            wantedBy = [ "multi-user.target" ];
-            after = [ "network-online.target" ];
-            wants = [ "network-online.target" ];
-            unitConfig = {
-              ConditionPathExists = cfg.controlPlaneConditions;
-              StartLimitIntervalSec = 0;
-            };
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-              ExecStart = clientScript;
-              Restart = "on-failure";
-              RestartSec = "15s";
-            };
-          };
-
           "csfx-ceph-keys@" = {
             description = "CSFX Ceph node key change";
             serviceConfig = {
@@ -108,19 +151,9 @@ in
           };
 
           csfx-volume-manager = {
-            after = [ "csfx-ceph-client.service" ];
-            wants = [ "csfx-ceph-client.service" ];
             path = [ pkgs.ceph-client ];
-            environment = {
-              CEPH_MON_HOSTS = cfg.ceph.monHosts;
-              CEPH_CLIENT_NAME = managerClient;
-              CEPH_KEYRING = "%d/ceph.keyring";
-              CSFX_CEPH_KEY_SOCKET = socket;
-            };
-            serviceConfig = {
-              LoadCredential = [ "ceph.keyring:${managerKeyring}" ];
-              SupplementaryGroups = [ group ];
-            };
+            environment.CSFX_CEPH_KEY_SOCKET = socket;
+            serviceConfig.SupplementaryGroups = [ group ];
           };
         };
 
@@ -134,6 +167,38 @@ in
             SocketGroup = group;
             Accept = true;
           };
+        };
+      };
+    })
+    (lib.mkIf (cfg.enable && external) {
+      systemd.services = {
+        csfx-ceph-client = {
+          description = "CSFX Ceph client of the volume manager";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          unitConfig = {
+            ConditionPathExists = cfg.controlPlaneConditions;
+            StartLimitIntervalSec = 0;
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = clientScript;
+            Restart = "on-failure";
+            RestartSec = "15s";
+          };
+        };
+
+        csfx-volume-manager = {
+          after = [ "csfx-ceph-client.service" ];
+          wants = [ "csfx-ceph-client.service" ];
+          environment = {
+            CEPH_MON_HOSTS = cfg.ceph.monHosts;
+            CEPH_CLIENT_NAME = managerClient;
+            CEPH_KEYRING = "%d/ceph.keyring";
+          };
+          serviceConfig.LoadCredential = [ "ceph.keyring:${managerKeyring}" ];
         };
       };
     })

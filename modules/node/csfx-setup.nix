@@ -52,6 +52,19 @@ let
           echo "[INFO] site secret added file=$ENV_FILE"
         fi
 
+        CEPH_ENV_FILE="/etc/csfx/ceph.env"
+        if [ ! -f "$CEPH_ENV_FILE" ] && [ ! -f "$JOIN_ENV_FILE" ]; then
+          mkdir -p /etc/csfx
+          (
+            umask 0077
+            printf 'CEPH_FSID=%s\nCEPH_MON_SECRET=%s\nCEPH_ADMIN_SECRET=%s\n' \
+              "$(${pkgs.util-linux}/bin/uuidgen)" \
+              "$(${pkgs.ceph}/bin/ceph-authtool --gen-print-key)" \
+              "$(${pkgs.ceph}/bin/ceph-authtool --gen-print-key)" > "$CEPH_ENV_FILE"
+          )
+          echo "[INFO] ceph cluster secrets created file=$CEPH_ENV_FILE"
+        fi
+
         if [ -f "$DONE_FILE" ]; then
           exit 0
         fi

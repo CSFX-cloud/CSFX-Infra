@@ -68,6 +68,7 @@ let
       bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
       cpEnv = cp.envFile;
       garageEnv = "/etc/csfx/garage.env";
+      cephEnv = "/etc/csfx/ceph.env";
       superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
       replicationPasswordFile = "/etc/csfx/patroni-replication-password";
     };
