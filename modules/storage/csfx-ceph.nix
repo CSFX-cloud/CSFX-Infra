@@ -37,6 +37,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d /etc/ceph 0755 root root -"
+      "d /run/ceph 0770 ceph ceph -"
       "d ${cephRoot} 0750 ceph ceph -"
       "d ${cephRoot}/mon 0750 ceph ceph -"
       "d ${cephRoot}/mgr 0750 ceph ceph -"
@@ -52,7 +53,10 @@ in
       };
       "csfx-ceph-osd@" = daemonUnit "osd" {
         unitConfig.ConditionPathExists = "${cephRoot}/osd/ceph-%i/done";
-        serviceConfig.ExecStartPre = "+${agent.package}/bin/csfx-agent --ceph osd-attach %i";
+        serviceConfig = {
+          ExecStartPre = "+${agent.package}/bin/csfx-agent --ceph osd-attach %i";
+          ExecStart = lib.mkForce "${ceph}/bin/ceph-osd -f --cluster ceph --id %i --setuser ceph --setgroup disk";
+        };
       };
       csfx-ceph-apply = {
         description = "CSFX ceph node plan";
