@@ -40,13 +40,12 @@ let
 
   localVolumeDir = "/var/lib/csfx-agent/volumes";
 
-  volumeEnvironment =
-    if cfg.cephMonHosts != "" then {
-      CEPH_MON_HOSTS = cfg.cephMonHosts;
-      CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
-    } else {
-      CSFX_LOCAL_VOLUME_DIR = localVolumeDir;
-    };
+  volumeEnvironment = {
+    CSFX_LOCAL_VOLUME_DIR = localVolumeDir;
+  } // lib.optionalAttrs (cfg.cephMonHosts != "") {
+    CEPH_MON_HOSTS = cfg.cephMonHosts;
+    CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
+  };
 
   rbdUnit = action: {
     description = "CSFX rbd ${action} of %I";
@@ -173,7 +172,7 @@ in
     cephMonHosts = lib.mkOption {
       type = lib.types.str;
       default = "";
-      description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Leave empty to back volumes with loop devices on local image files.";
+      description = "Comma-separated Ceph monitor hosts (e.g. ceph-mon1:6789,ceph-mon2:6789). Volumes created without Ceph are backed by loop devices on local image files.";
     };
 
     cephClientName = lib.mkOption {
@@ -411,7 +410,7 @@ in
             ProtectHome = true;
             PrivateTmp = true;
             PrivateDevices = true;
-            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" ] ++ lib.optional (cfg.cephMonHosts == "") "block-loop rw";
+            DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" "block-rbd rw" "block-loop rw" ];
             TemporaryFileSystem = "/var/lib/csfx-agent:ro";
             BindPaths = [ "/dev/kvm" "/dev/net/tun" "/var/lib/csfx-agent/qemu/%i" ];
             ProtectKernelTunables = true;
