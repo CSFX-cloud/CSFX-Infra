@@ -234,7 +234,7 @@ in
         type = lib.types.str;
         default = "";
         example = "10.0.0.11:6789,10.0.0.12:6789,10.0.0.13:6789";
-        description = "Comma separated Ceph monitors, empty disables Ceph volumes";
+        description = "Comma separated monitors of an external Ceph cluster. Empty lets the nodes run a managed Ceph cluster once three of them have storage for it";
       };
 
       clientName = lib.mkOption {
