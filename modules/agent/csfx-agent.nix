@@ -42,14 +42,14 @@ let
 
   volumeEnvironment = {
     CSFX_LOCAL_VOLUME_DIR = localVolumeDir;
+    CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
   } // lib.optionalAttrs (cfg.cephMonHosts != "") {
     CEPH_MON_HOSTS = cfg.cephMonHosts;
-    CEPH_NODE_KEYRING = "/var/lib/csfx-agent/ceph.keyring";
   };
 
   rbdUnit = action: {
     description = "CSFX rbd ${action} of %I";
-    path = [ pkgs.util-linux ] ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
+    path = [ pkgs.util-linux pkgs.ceph-client ];
     environment = volumeEnvironment;
     serviceConfig = {
       Type = "oneshot";
@@ -81,6 +81,8 @@ let
   };
 in
 {
+  imports = [ ../storage/csfx-ceph.nix ];
+
   options.services.csfx-agent = {
     enable = lib.mkEnableOption "CSFX agent daemon";
 
@@ -281,6 +283,12 @@ in
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              action.lookup("unit") == "csfx-ceph-apply.service" &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
           var rbdUnit = /^csfx-rbd-(map|unmap)@[A-Za-z0-9:_.\\-]+\.service$/;
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
               action.lookup("verb") == "start" &&
@@ -341,7 +349,7 @@ in
           path = [ pkgs.nftables pkgs.wireguard-tools pkgs.iproute2 pkgs.util-linux pkgs.coredns pkgs.acl pkgs.tpm2-tools ]
             ++ lib.optionals cfg.enableFirecracker [ firecrackerRelease pkgs.e2fsprogs ]
             ++ lib.optionals cfg.enableQemu [ pkgs.qemu_kvm pkgs.dnsmasq ]
-            ++ lib.optionals (cfg.cephMonHosts != "") [ pkgs.ceph-client ];
+            ++ [ pkgs.ceph-client ];
 
           serviceConfig = {
             ExecStart = "${agentBin}/bin/csfx-agent";
