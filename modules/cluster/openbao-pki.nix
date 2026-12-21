@@ -180,6 +180,9 @@ let
       B_DB=$(bundle_value DATABASE_URL ${paths.cpEnv} | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|') \
       B_SITE=$(bundle_value CSFX_SITE_SECRET ${paths.cpEnv}) \
       B_GARAGE_RPC=$(bundle_value GARAGE_RPC_SECRET ${paths.garageEnv}) \
+      B_CEPH_FSID=$(bundle_value CEPH_FSID ${paths.cephEnv} 2> /dev/null) \
+      B_CEPH_MON=$(bundle_value CEPH_MON_SECRET ${paths.cephEnv} 2> /dev/null) \
+      B_CEPH_ADMIN=$(bundle_value CEPH_ADMIN_SECRET ${paths.cephEnv} 2> /dev/null) \
       B_PG_SUPER=$(${coreutils}/cat ${paths.superuserPasswordFile}) \
       B_PG_REPLICATION=$(${coreutils}/cat ${paths.replicationPasswordFile}) \
       B_SEAL=$(${paths.readSealKey}) \
@@ -194,7 +197,8 @@ let
         patroni_replication_password: env.B_PG_REPLICATION, openbao_seal_key: env.B_SEAL,
         gateway_role_id: env.B_GATEWAY_ROLE, gateway_secret_id: env.B_GATEWAY_SECRET,
         registry_role_id: env.B_REGISTRY_ROLE, registry_secret_id: env.B_REGISTRY_SECRET,
-        site_secret: env.B_SITE
+        site_secret: env.B_SITE, ceph_fsid: env.B_CEPH_FSID,
+        ceph_mon_secret: env.B_CEPH_MON, ceph_admin_secret: env.B_CEPH_ADMIN
       } | with_entries(select(.value != "")))}'
     }
 
