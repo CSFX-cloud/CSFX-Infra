@@ -28,6 +28,7 @@ let
   registryRoleIdFile = "/etc/csfx/openbao-registry-role-id";
   registrySecretIdFile = "/etc/csfx/openbao-registry-secret-id";
   peersFile = "/etc/csfx/openbao-peers";
+  pkiMarkerFile = "/etc/csfx/openbao-pki.applied";
   clientCertificate = app: "/etc/csfx/openbao-${app}-client.crt";
   clientKey = app: "/etc/csfx/openbao-${app}-client.key";
   identities = import ./service-identities.nix;
@@ -64,7 +65,7 @@ let
     paths = {
       inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealCredential readSealKey roleIdFile secretIdFile
         registryRoleIdFile registrySecretIdFile apiPort rootGenerationPort;
-      markerFile = "/etc/csfx/openbao-pki.applied";
+      markerFile = pkiMarkerFile;
       bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
       cpEnv = cp.envFile;
       garageEnv = "/etc/csfx/garage.env";
@@ -89,6 +90,13 @@ let
   serverNames = "openbao.csfx.invalid,localhost";
 
   bootstrapCertificate = ''
+    cluster_issued() {
+      [ -s ${clusterCa} ] && [ -s ${tlsDir}/server.crt ] \
+        && ${pkgs.openssl}/bin/openssl verify -no_check_time -CAfile ${clusterCa} -untrusted ${tlsDir}/server.crt \
+          ${tlsDir}/server.crt > /dev/null 2>&1 \
+        && ${pkgs.openssl}/bin/openssl x509 -checkend 60 -noout -in ${tlsDir}/server.crt > /dev/null 2>&1
+    }
+
     bootstrap_certificate() {
       if [ -s ${tlsDir}/server.crt ] \
         && ${pkgs.openssl}/bin/openssl verify -CAfile ${tlsDir}/server.crt ${tlsDir}/server.crt > /dev/null 2>&1 \
@@ -190,7 +198,7 @@ let
         echo "[WARN] openbao server certificate could not be renewed"
       fi
     fi
-    if pki_verifies ${tlsDir}/server.crt; then
+    if cluster_issued; then
       ${pkgs.coreutils}/bin/install -m 0644 ${clusterCa} ${tlsDir}/ca.crt
     else
       bootstrap_certificate
@@ -299,8 +307,12 @@ let
             echo "[WARN] openbao client certificate could not be renewed app=$app"
           fi
         done
-        if [ -s ${initFile} ] && bundle_changed; then
-          echo "[INFO] cluster bundle changed action=republish"
+        setup_outdated() {
+          [ "$(${pkgs.coreutils}/bin/cat ${pkiMarkerFile} 2> /dev/null)" != "${baseNameOf pki.setupScript}" ]
+        }
+
+        if [ -s ${initFile} ] && { setup_outdated || bundle_changed; }; then
+          echo "[INFO] cluster pki or bundle outdated action=setup"
           ${pkgs.systemd}/bin/systemctl restart --no-block csfx-openbao-init.service
         fi
         if [ "$before" != "$(fingerprint)" ]; then
