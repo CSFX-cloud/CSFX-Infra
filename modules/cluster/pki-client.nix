@@ -46,7 +46,6 @@ in
       pki_verifies "$certificate" && [ -s "$key" ] && echo "$certificate $key $role"
     done <<EOF
   ${tlsDir}/server.crt ${tlsDir}/server.key csfx-node
-  /var/lib/csfx-agent/agent.crt /var/lib/csfx-agent/agent.key csfx-master-join
   EOF
   }
 
