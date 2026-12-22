@@ -54,6 +54,9 @@ let
     path "auth/approle/role/csfx-vault-*" {
       capabilities = ["create", "read", "update", "delete"]
     }
+    path "auth/approle/role/csfx-master-join/secret-id" {
+      capabilities = ["update"]
+    }
     path "csfx-ssh/config/ca" {
       capabilities = ["read"]
     }
@@ -351,8 +354,10 @@ let
         fi
         pki_bao write auth/cert/certs/csfx-node certificate=@${paths.clusterCa} allowed_common_names="$node_names" \
           token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
-        pki_bao write auth/cert/certs/csfx-master-join certificate=@${paths.clusterCa} allowed_organizational_units=master \
-          token_policies=csfx-node token_ttl=15m token_max_ttl=15m token_bound_cidrs=${boundCidrs} > /dev/null
+        pki_bao write auth/approle/role/csfx-master-join token_policies=csfx-node token_ttl=15m token_max_ttl=15m \
+          token_bound_cidrs=${boundCidrs} secret_id_bound_cidrs=${boundCidrs} secret_id_num_uses=1 secret_id_ttl=10m > /dev/null
+        pki_bao write auth/approle/role/csfx-master-join/role-id role_id=csfx-master-join > /dev/null
+        pki_bao delete auth/cert/certs/csfx-master-join > /dev/null
 
         ip_sans=$(${pkgs.openssl}/bin/openssl x509 -noout -ext subjectAltName -in ${paths.tlsDir}/server.crt 2> /dev/null \
           | ${pkgs.gnugrep}/bin/grep -o 'IP Address:[0-9.]*' | ${coreutils}/cut -d: -f2 | ${coreutils}/paste -sd, -)

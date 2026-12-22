@@ -114,6 +114,20 @@ check_no_ca_key_files() {
   fi
 }
 
+check_agent_certificate_login() {
+  local certificate=/var/lib/csfx-agent/agent.crt key=/var/lib/csfx-agent/agent.key status
+  if [ ! -s "$certificate" ] || [ ! -s "$key" ]; then
+    log INFO "no agent certificate on this node, login check skipped"
+    return
+  fi
+  status=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$CLUSTER_CA" --cert "$certificate" --key "$key" \
+    -X POST "$OPENBAO_URL/v1/auth/cert/login") || true
+  case "$status" in
+    400 | 403) log INFO "openbao refuses the agent certificate status=$status" ;;
+    *) fail "openbao did not refuse the agent certificate status=$status file=$certificate" ;;
+  esac
+}
+
 check_intermediate() {
   local purpose="$1" name="$2" domain="$3" pem text
   pem=$(bao_get "csfx-pki-$purpose/ca/pem") || { fail "intermediate missing purpose=$purpose"; return; }
@@ -133,6 +147,7 @@ main() {
   check_environment "$pid"
   check_credentials
   check_file_access "$pid"
+  check_agent_certificate_login
   for entry in "${INTERMEDIATES[@]}"; do
     IFS='|' read -r purpose name domain <<< "$entry"
     check_intermediate "$purpose" "$name" "$domain"
