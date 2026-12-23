@@ -1,12 +1,17 @@
 {
-  firecrackerGuestKernel = {
-    amd64 = {
-      url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.9/x86_64/vmlinux-6.1.102";
-      sha256 = "3b6e45c66d1b66d4fb0a1528107abbe890972f94e902bafe85fdf5108288c575";
-    };
-    arm64 = {
-      url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.9/aarch64/vmlinux-6.1.102";
-      sha256 = "aee80c3ab9bc2d32f4c00de8ddf919c200359a400aae7c4710e8bc8ad438e1c4";
+  csfxGuestKernel = {
+    version = "6.1.196";
+    url = "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.1.196.tar.xz";
+    sha256 = "b344a808ebdd09b5fe3395c21f26b11db7579f3d424e2688e49b75d93d202e5c";
+    baseConfig = {
+      amd64 = {
+        url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.9/x86_64/vmlinux-6.1.102.config";
+        sha256 = "6d09ac0e4ecfc14220aff063f3804cf5bd2d455cd3b41693f789b6243d2f4e3a";
+      };
+      arm64 = {
+        url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.9/aarch64/vmlinux-6.1.102.config";
+        sha256 = "b689ff7f2717d0d113874d5c051ca872dd2de27cc5dbe34816076ad2876f84dd";
+      };
     };
   };
   firecracker = {

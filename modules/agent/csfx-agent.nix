@@ -76,9 +76,7 @@ let
     }
     extra;
 
-  defaultGuestKernel = pkgs.fetchurl {
-    inherit (versions.firecrackerGuestKernel.${arch}) url sha256;
-  };
+  defaultGuestKernel = pkgs.callPackage ../../pkgs/csfx-guest-kernel.nix { inherit versions; };
 in
 {
   imports = [ ../storage/csfx-ceph.nix ];
@@ -167,8 +165,8 @@ in
     guestKernelPath = lib.mkOption {
       type = lib.types.path;
       default = defaultGuestKernel;
-      defaultText = lib.literalExpression "fetched Firecracker CI guest kernel for the host architecture";
-      description = "Path to the uncompressed guest kernel image (vmlinux) used to boot microVMs. Defaults to the Firecracker CI kernel pinned in versions.nix.";
+      defaultText = lib.literalExpression "pkgs.callPackage ../../pkgs/csfx-guest-kernel.nix { }";
+      description = "Path to the uncompressed guest kernel image (vmlinux) used to boot microVMs. Defaults to the CSFX guest kernel built from the sources pinned in versions.nix.";
     };
 
     cephMonHosts = lib.mkOption {
