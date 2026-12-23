@@ -58,6 +58,11 @@ in
       description = "Addresses or interface names CoreDNS binds. Never use a wildcard address on a host that also runs an agent, the per resource group resolvers bind their own gateway address on port 53 and fail while the wildcard is taken.";
     };
 
+    hsts = {
+      includeSubDomains = lib.mkEnableOption "includeSubDomains in the Strict-Transport-Security header";
+      preload = lib.mkEnableOption "preload in the Strict-Transport-Security header";
+    };
+
     acmeEmail = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -87,7 +92,15 @@ in
       staticConfigOptions = {
         log.level = "INFO";
         entryPoints = {
-          web.address = ":80";
+          web = {
+            address = ":80";
+            http.redirections.entryPoint = {
+              to = "websecure";
+              scheme = "https";
+              permanent = true;
+              priority = 1;
+            };
+          };
           websecure.address = ":443";
         };
         providers.etcd = {
@@ -130,6 +143,10 @@ in
       csfx-api-gateway.environment = {
         CSFX_LOCAL_ZONE = cfg.localZone;
         CSFX_LOCAL_DNS_ADDRESSES = lib.concatStringsSep "," (lib.filter (address: address != "127.0.0.1" && address != "0.0.0.0") cfg.dnsListenAddresses);
+      } // lib.optionalAttrs cfg.hsts.includeSubDomains {
+        CSFX_HSTS_INCLUDE_SUBDOMAINS = "true";
+      } // lib.optionalAttrs cfg.hsts.preload {
+        CSFX_HSTS_PRELOAD = "true";
       } // lib.optionalAttrs (cfg.acmeEmail != null) {
         INGRESS_CERT_RESOLVER = certResolver;
         INGRESS_ACME_EMAIL = cfg.acmeEmail;
