@@ -7,7 +7,7 @@ fragment=$3
 output=$4
 
 cd "$source_dir"
-cp "$base_config" .config
+install -m 644 "$base_config" .config
 scripts/kconfig/merge_config.sh -m .config "$fragment"
 make olddefconfig
 
