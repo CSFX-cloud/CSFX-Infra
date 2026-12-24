@@ -44,6 +44,7 @@ let
     CSFX_SITE_REGISTRY=$ip:${toString ports.registry}
     CSFX_REGISTRY_MIRROR=$ip:${toString ports.mirror}
     CSFX_SITE_EDGE_URL=http://$edge_host:${toString ports.edge}
+    CSFX_FUNCTION_INVOKER_URL=http://$edge_host:${toString ports.invoker}
     EOF
 
     echo "[INFO] site environment written ip=$ip edge_host=$edge_host"
