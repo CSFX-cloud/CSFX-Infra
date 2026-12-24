@@ -7,6 +7,8 @@ let
 
   arch = if pkgs.stdenv.hostPlatform.system == "aarch64-linux" then "arm64" else "amd64";
 
+  imageList = images: lib.concatStringsSep "," (lib.mapAttrsToList (version: image: "${version}=${image}") images);
+
   mkBin = name: entry:
     pkgs.stdenv.mkDerivation {
       pname = name;
@@ -228,6 +230,13 @@ in
       default = { };
       example = lib.literalExpression ''{ "v1.37" = "ghcr.io/csfx-cloud/csfx-rke2-node:1.0.0"; }'';
       description = "RKE2 node images offered for Kubernetes clusters, keyed by version. Cluster creation is refused while empty.";
+    };
+
+    databases.nodeImages = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = lib.literalExpression ''{ "17" = "ghcr.io/csfx-cloud/csfx-postgres-node:1.0.0-pg17"; }'';
+      description = "PostgreSQL node images offered for managed databases, keyed by major version. Database creation is refused while empty.";
     };
 
     schedulerStrategy = lib.mkOption {
@@ -499,7 +508,8 @@ in
             RELEASE_BASE_URL = cfg.updater.releaseBaseUrl;
             CSFX_SSH_APPROVAL_REQUIRED = lib.boolToString cfg.ssh.approvalRequired;
             CSFX_SSH_HARDWARE_KEY_REQUIRED = lib.boolToString cfg.ssh.hardwareKeyRequired;
-            CSFX_RKE2_IMAGES = lib.concatStringsSep "," (lib.mapAttrsToList (version: image: "${version}=${image}") cfg.kubernetes.nodeImages);
+            CSFX_RKE2_IMAGES = imageList cfg.kubernetes.nodeImages;
+            CSFX_POSTGRES_IMAGES = imageList cfg.databases.nodeImages;
           } // lib.optionalAttrs hasSiteBuilder {
             SITE_BUILDER_URL = "http://localhost:${toString siteBuilderPort}";
           } // lib.optionalAttrs hasDashboard { APP_URL = dashboardUrl; };
