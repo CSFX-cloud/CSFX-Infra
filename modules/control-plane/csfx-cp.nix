@@ -117,6 +117,7 @@ let
     exec ${pkgs.nodejs}/bin/node ${cfg.dashboard.assets}
   '';
   siteEdgePort = 8010;
+  functionInvokerPort = 8011;
   siteRegistryPort = 5060;
   mirrorPort = 5050;
 
@@ -131,6 +132,7 @@ let
       registry = siteRegistryPort;
       mirror = mirrorPort;
       edge = siteEdgePort;
+      invoker = functionInvokerPort;
     };
   };
 
@@ -336,7 +338,7 @@ in
       message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
     }];
 
-    networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort ];
+    networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort functionInvokerPort ];
 
     services = {
       patroni = {
