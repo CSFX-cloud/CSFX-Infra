@@ -5,6 +5,9 @@ let
   coreutils = "${pkgs.coreutils}/bin";
   boundCidrs = "127.0.0.1/32,${meshCidr}";
   identities = import ./service-identities.nix;
+  sshApproversPath = "csfx-cluster/data/ssh-approvers";
+  sshSudoKeysPath = "csfx-cluster/data/ssh-sudo-keys";
+  sshSudoApplication = "ssh:csfx-sudo";
   serviceIssuePath = service: "csfx-pki-services/issue/service-${service}";
   clientDomains = builtins.concatStringsSep "," (map (identity: "${identity.client}.csfx.invalid") identities);
 
@@ -44,8 +47,7 @@ let
     }
   '' + issueCapability "csfx-pki-services/issue/gateway"
   + issueCapability (serviceIssuePath "api-gateway")
-  + issueCapability "csfx-pki-zones/issue/zone"
-  + issueCapability "csfx-ssh/sign/admin");
+  + issueCapability "csfx-pki-zones/issue/zone");
 
   registryPolicy = pkgs.writeText "csfx-registry.hcl" (''
     path "sys/policies/acl/csfx-vault-*" {
@@ -60,7 +62,14 @@ let
     path "csfx-ssh/config/ca" {
       capabilities = ["read"]
     }
-  '' + issueCapability "csfx-pki-agents/sign/agent"
+    path "${sshApproversPath}" {
+      capabilities = ["read"]
+    }
+    path "${sshSudoKeysPath}" {
+      capabilities = ["read"]
+    }
+  '' + issueCapability "csfx-ssh/sign/admin"
+  + issueCapability "csfx-pki-agents/sign/agent"
   + issueCapability "csfx-pki-agents/sign/master"
   + issueCapability "csfx-pki-tickets/sign/signer"
   + issueCapability (serviceIssuePath "registry"));
@@ -92,8 +101,8 @@ let
     allow_host_certificates = false;
     allowed_users = "*";
     allow_user_key_ids = true;
-    allowed_extensions = "permit-pty";
-    default_extensions = { permit-pty = ""; };
+    allowed_extensions = "permit-pty,permit-agent-forwarding";
+    default_extensions = { permit-pty = ""; permit-agent-forwarding = ""; };
     ttl = "15m";
     max_ttl = "15m";
   });
@@ -413,7 +422,70 @@ let
     pki_bao token revoke -self > /dev/null
     trap - EXIT
   '';
+
+  sshKeyCommand = { command, path, applicationTest, requirement }: pkgs.writeShellScriptBin command ''
+    set -euo pipefail
+    umask 077
+
+    ${pkiClient}
+    ${rootToken}
+
+    usage() {
+      echo "usage: ${command} list | add <name> <hardware-public-key-file> | remove <name>" >&2
+      exit 64
+    }
+
+    hardware_key() {
+      [ -s "$1" ] && [ "$(${pkgs.gnugrep}/bin/grep -c . "$1")" = 1 ] \
+        && ${pkgs.openssh}/bin/ssh-keygen -l -f "$1" > /dev/null 2>&1 || return 1
+      [ "$(${pkgs.gawk}/bin/awk '{ print $2 }' "$1" | ${coreutils}/base64 -d | ${coreutils}/tail -c ${toString (builtins.stringLength sshSudoApplication)} | ${coreutils}/tr -d '\0')" ${applicationTest} "${sshSudoApplication}" ] || return 1
+      ${pkgs.gawk}/bin/awk '$1 ~ /^sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh.com$/ { print $1 " " $2; found = 1 } END { exit !found }' "$1"
+    }
+
+    action="''${1:-}"
+    name="''${2:-}"
+    key=""
+    case "$action:$#" in
+      list:1) ;;
+      add:3) key=$(hardware_key "$3") || { echo "[ERROR] ${requirement} file=$3" >&2; exit 65; } ;;
+      remove:2) ;;
+      *) usage ;;
+    esac
+    [ "$action" = list ] || [[ "$name" =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || usage
+
+    root_session ${command}
+    trap 'pki_bao token revoke -self > /dev/null 2>&1 || true' EXIT
+    current=$(pki_bao read -format=json ${path} 2> /dev/null || true)
+    if [ "$action" = list ]; then
+      printf '%s' "$current" | ${jq} -r '.data.data // {} | to_entries[] | "\(.key) \(.value)"'
+    else
+      printf '%s' "$current" | ${jq} -s --arg action "$action" --arg name "$name" --arg key "$key" '
+        (.[0].data // {}) as $stored
+        | {options: {cas: ($stored.metadata.version // 0)},
+           data: (($stored.data // {}) | if $action == "add" then .[$name] = $key else del(.[$name]) end)}' \
+        | pki_bao write ${path} - > /dev/null
+      ${pkgs.util-linux}/bin/logger -t csfx-audit "event=${command}.$action name=$name"
+      echo "[INFO] ssh keys updated command=${command} action=$action name=$name"
+    fi
+    pki_bao token revoke -self > /dev/null
+    trap - EXIT
+  '';
+
+  sshKeyCommands = map sshKeyCommand [
+    {
+      command = "csfx-ssh-approver";
+      path = sshApproversPath;
+      applicationTest = "!=";
+      requirement = "approvals need a single fido hardware public key without the application ${sshSudoApplication}";
+    }
+    {
+      command = "csfx-ssh-sudo-key";
+      path = sshSudoKeysPath;
+      applicationTest = "=";
+      requirement = "sudo needs a single fido hardware public key created with the application ${sshSudoApplication}";
+    }
+  ];
 in
 {
-  inherit setupScript rotateCommand sshSignCommand publishBundle;
+  inherit setupScript rotateCommand sshSignCommand sshKeyCommands publishBundle;
 }

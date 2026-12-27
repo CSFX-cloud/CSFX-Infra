@@ -430,7 +430,7 @@ in
 
     networking.firewall.interfaces.wgmgmt0.allowedTCPPorts = [ apiPort clusterPort ];
 
-    environment.systemPackages = [ pki.rotateCommand pki.sshSignCommand ];
+    environment.systemPackages = [ pki.rotateCommand pki.sshSignCommand ] ++ pki.sshKeyCommands;
 
     systemd = {
       services = {

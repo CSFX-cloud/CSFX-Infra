@@ -263,7 +263,7 @@ in
       approvalRequired = lib.mkOption {
         type = lib.types.bool;
         default = false;
-        description = "Hold every admin SSH certificate until a second admin approves it. Needs at least two admins with system management permission";
+        description = "Refuse approvals of an admin SSH certificate by the admin who requested it. Every certificate needs the signature of a hardware key registered with csfx-ssh-approver, whatever this is set to";
       };
       hardwareKeyRequired = lib.mkOption {
         type = lib.types.bool;
