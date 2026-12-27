@@ -110,6 +110,11 @@ let
     ${lib.optionalString cfg.diagnostics diagnosticHelperCases}      setup-code)
             exec ${pkgs.coreutils}/bin/cat /run/csfx/setup-code
             ;;
+          ssh-approver|ssh-sudo-key)
+            command="/run/current-system/sw/bin/csfx-$1"
+            shift
+            exec "$command" "$@"
+            ;;
           reboot)
             exec ${pkgs.systemd}/bin/systemctl reboot
             ;;
@@ -287,6 +292,34 @@ let
           show_recovery_key "$output"
         }
 
+        add_ssh_key() {
+          local command="$1" name="$2" key file
+          read -r -p 'Public key (type and base64 text): ' key
+          file=$(${pkgs.coreutils}/bin/mktemp)
+          printf '%s\n' "$key" > "$file"
+          if ${pkgs.openssh}/bin/ssh-keygen -l -f "$file"; then
+            printf 'Compare the fingerprint with ssh-keygen -l on the owner machine.\n'
+            confirm && $SUDO $HELPER "$command" add "$name" "$file"
+          fi
+          ${pkgs.coreutils}/bin/rm -f "$file"
+        }
+
+        manage_ssh_keys() {
+          local command="$1" action name
+          clear_screen
+          printf 'Registered keys:\n'
+          if $SUDO $HELPER "$command" list; then
+            read -r -p 'add or remove (empty to leave): ' action
+            [ -n "$action" ] || return 0
+            read -r -p 'Name: ' name
+            case "$action" in
+              add) add_ssh_key "$command" "$name" ;;
+              remove) if confirm; then $SUDO $HELPER "$command" remove "$name"; fi ;;
+            esac
+          fi
+          pause
+        }
+
     ${lib.optionalString cfg.diagnostics diagnosticMenuFunction}
         run_console() {
           local choice
@@ -301,6 +334,8 @@ let
             printf '  4  Change console PIN\n'
             printf '  5  Reboot\n'
             printf '  6  Shut down\n'
+            printf '  7  SSH approver keys\n'
+            printf '  8  SSH sudo keys\n'
             printf '  0  Lock console\n\n'
             read -r -p 'Select: ' choice
             case "$choice" in
@@ -310,6 +345,8 @@ let
               4) change_pin ;;
               5) if confirm; then $SUDO $HELPER reboot; fi ;;
               6) if confirm; then $SUDO $HELPER poweroff; fi ;;
+              7) manage_ssh_keys ssh-approver ;;
+              8) manage_ssh_keys ssh-sudo-key ;;
               0) return 0 ;;
             esac
           done
