@@ -10,6 +10,7 @@
       pkgs.jq
       pkgs.openssl
       (pkgs.writeShellScriptBin "csfx-pki-isolation" (builtins.readFile ../pki-isolation.sh))
+      (pkgs.writeShellScriptBin "csfx-ssh-trust-isolation" (builtins.readFile ../ssh-trust-isolation.sh))
     ];
 
     virtualisation = {
