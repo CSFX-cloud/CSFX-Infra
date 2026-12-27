@@ -128,6 +128,32 @@ check_agent_certificate_login() {
   esac
 }
 
+check_gateway_ssh_signing() {
+  local directory="/run/credentials/$GATEWAY_UNIT" token path capabilities
+  local client=(-s --cacert "$CLUSTER_CA" --cert "$TLS_DIR/server.crt" --key "$TLS_DIR/server.key")
+  token=$(jq -n --rawfile role "$directory/openbao-role-id" --rawfile secret "$directory/openbao-secret-id" \
+    '{role_id: ($role | rtrimstr("\n")), secret_id: ($secret | rtrimstr("\n"))}' \
+    | curl "${client[@]}" -X POST -d @- "$OPENBAO_URL/v1/auth/approle/login" | jq -r '.auth.client_token // empty')
+  [ -n "$token" ] || { fail "gateway approle login failed"; return; }
+  for path in csfx-ssh/sign/admin csfx-ssh/issue/admin csfx-ssh/config/ca csfx-ssh/roles/admin \
+    csfx-cluster/data/ssh-approvers csfx-cluster/data/ssh-sudo-keys; do
+    capabilities=$(jq -n --arg path "$path" '{paths: [$path]}' \
+      | curl "${client[@]}" -H "X-Vault-Token: $token" -X POST -d @- "$OPENBAO_URL/v1/sys/capabilities-self" \
+      | jq -r --arg path "$path" '.data[$path] // [] | join(",")')
+    [ "$capabilities" = deny ] || fail "gateway approle reaches the ssh authority path=$path capabilities=$capabilities"
+  done
+  log INFO "gateway approle checked against the ssh authority"
+}
+
+check_ssh_sudo() {
+  id csfx > /dev/null 2>&1 || { log INFO "ssh is not enabled on this node, sudo check skipped"; return; }
+  if setpriv --reuid=csfx --regid=csfx --init-groups /run/wrappers/bin/sudo -n true 2> /dev/null; then
+    fail "the ssh user reaches root without a second factor"
+  else
+    log INFO "sudo refuses the ssh user without a second factor"
+  fi
+}
+
 check_intermediate() {
   local purpose="$1" name="$2" domain="$3" pem text
   pem=$(bao_get "csfx-pki-$purpose/ca/pem") || { fail "intermediate missing purpose=$purpose"; return; }
@@ -148,6 +174,8 @@ main() {
   check_credentials
   check_file_access "$pid"
   check_agent_certificate_login
+  check_gateway_ssh_signing
+  check_ssh_sudo
   for entry in "${INTERMEDIATES[@]}"; do
     IFS='|' read -r purpose name domain <<< "$entry"
     check_intermediate "$purpose" "$name" "$domain"

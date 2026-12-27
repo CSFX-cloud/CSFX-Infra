@@ -8,6 +8,10 @@ FAILED_POLL_SECONDS = 5
 AGENT_CONFIG = "/var/lib/csfx-agent/config.json"
 OPENBAO_MATERIAL = "/etc/csfx/ca.crt /etc/csfx/openbao-init.json /etc/csfx/openbao-*-client.crt"
 CONSOLE_HELPER = "$(grep -o '/nix/store/[^ ]*-csfx-console-helper' /etc/sudoers | head -n 1)"
+SSH_KEYS = {
+    "ssh-approver": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAILBKGRMi+5TMLo0U4OakGxN0Or9q0vUJr03d9Kcw6jL6AAAABHNzaDo=",
+    "ssh-sudo-key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIKpkVqJrjNLj7F6JSZeBsoTOWx4Omsk8TWVtDjmC1pBJAAAADXNzaDpjc2Z4LXN1ZG8=",
+}
 DIAGNOSTIC_JOURNAL = "journalctl -b --no-pager -o short-monotonic -n 400 -u 'csfx-*' -u etcd -u patroni"
 
 
@@ -56,6 +60,15 @@ def assert_openbao_material():
     )
 
 
+def assert_console_registers_ssh_keys():
+    as_console = f"runuser -u csfx-console -- /run/wrappers/bin/sudo -n {CONSOLE_HELPER}"
+    for command, key in SSH_KEYS.items():
+        machine.succeed(f"echo '{key}' > /tmp/hardware-key.pub")
+        machine.succeed(f"{as_console} {command} add vmtest /tmp/hardware-key.pub")
+        machine.succeed(f"{as_console} {command} list | grep -F '{key}'")
+        machine.succeed(f"{as_console} {command} remove vmtest")
+
+
 def assert_node_healthy():
     machine.wait_for_unit("csfx-cp-ready.service", timeout=1200)
     wait_healthy()
@@ -66,6 +79,7 @@ def assert_node_healthy():
     assert_openbao_material()
     machine.succeed(PKI_ISOLATION)
     machine.succeed(f"{CONSOLE_HELPER} diagnose-summary")
+    assert_console_registers_ssh_keys()
 
 
 def dump_diagnostics():
