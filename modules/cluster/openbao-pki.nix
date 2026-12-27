@@ -48,12 +48,6 @@ let
   + issueCapability "csfx-ssh/sign/admin");
 
   registryPolicy = pkgs.writeText "csfx-registry.hcl" (''
-    path "sys/policies/acl/csfx-vault-*" {
-      capabilities = ["create", "read", "update", "delete"]
-    }
-    path "auth/approle/role/csfx-vault-*" {
-      capabilities = ["create", "read", "update", "delete"]
-    }
     path "auth/approle/role/csfx-master-join/secret-id" {
       capabilities = ["update"]
     }
@@ -61,13 +55,18 @@ let
       capabilities = ["read"]
     }
   '' + issueCapability "csfx-pki-agents/sign/agent"
-  + issueCapability "csfx-pki-agents/sign/master"
   + issueCapability "csfx-pki-tickets/sign/signer"
   + issueCapability (serviceIssuePath "registry"));
 
   nodeRules = ''
     path "csfx-cluster/data/bundle" {
       capabilities = ["read"]
+    }
+    path "sys/policies/acl/csfx-vault-*" {
+      capabilities = ["create", "update", "delete"]
+    }
+    path "auth/approle/role/csfx-vault-*" {
+      capabilities = ["create", "update", "delete"]
     }
   '' + issueCapability "csfx-pki-services/sign/openbao-server"
   + issueCapability "csfx-pki-services/sign/etcd-peer"
@@ -310,8 +309,7 @@ let
 
         pki_bao write csfx-pki-agents/roles/agent ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
           allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ttl=24h max_ttl=720h > /dev/null
-        pki_bao write csfx-pki-agents/roles/master ${leaf} allowed_domains=agents.csfx.invalid allow_subdomains=true \
-          allow_bare_domains=false allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true ou=master ttl=24h max_ttl=720h > /dev/null
+        pki_bao delete csfx-pki-agents/roles/master > /dev/null
         pki_bao write csfx-pki-services/roles/openbao-server ${leaf} allowed_domains=openbao.csfx.invalid allow_bare_domains=true \
           allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true max_ttl=8760h > /dev/null
         pki_bao write csfx-pki-services/roles/etcd-peer ${leaf} allowed_domains=etcd-peer.csfx.invalid allow_bare_domains=true \

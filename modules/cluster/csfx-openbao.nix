@@ -378,6 +378,8 @@ let
   '';
 in
 {
+  imports = [ ./vault-principals.nix ];
+
   options.services.csfx-openbao = {
     enable = lib.mkEnableOption "highly available OpenBao secrets service (raft over the management mesh, static auto-unseal, mutual tls)";
 
