@@ -19,10 +19,30 @@ let
       ${pkgs.gnugrep}/bin/grep '^DATABASE_URL=' ${envFile} | ${pkgs.coreutils}/bin/cut -d= -f2-
     }
 
+    owner_password() {
+      owner_database_url | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|'
+    }
+
+    database_passwords() {
+      owner_password
+      ${pkgs.gnused}/bin/sed -n 's/^DATABASE_PASSWORD_ACCEPTED=//p' ${envFile}
+    }
+
     role_password() {
-      local owner_password
-      owner_password=$(owner_database_url | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|')
-      printf 'csfx-db:%s:%s' "$1" "$owner_password" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -d' ' -f1
+      printf 'csfx-db:%s:%s' "$1" "$2" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -d' ' -f1
+    }
+
+    login_role() {
+      printf '%s_%s' "$1" "$(printf 'csfx-db-login:%s' "$2" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -c1-8)"
+    }
+
+    service_logins() {
+      local role password
+      for password in $(database_passwords); do
+        for role in ${roleList}; do
+          printf '%s %s %s\n' "$role" "$(login_role "$role" "$password")" "$(role_password "$role" "$password")"
+        done
+      done
     }
   '';
 in
@@ -43,12 +63,23 @@ in
     DB_PASS=$(echo "$DATABASE_URL" | sed 's|.*://[^:]*:\([^@]*\)@.*|\1|')
     ${shellFunctions envFile}
 
+    login_sql() {
+      printf "SELECT 'CREATE ROLE %s' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%s')\\gexec\n" "$1" "$1"
+      printf "ALTER ROLE %s WITH LOGIN PASSWORD '%s';\n" "$1" "$2"
+    }
+
     service_role_sql() {
+      local role login password active=""
       for role in ${roleList}; do
-        password=$(role_password "$role")
-        printf "SELECT 'CREATE ROLE %s' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%s')\\gexec\n" "$role" "$role"
-        printf "ALTER ROLE %s WITH LOGIN PASSWORD '%s';\n" "$role" "$password"
+        login_sql "$role" "$(role_password "$role" "$DB_PASS")"
       done
+      while read -r role login password; do
+        login_sql "$login" "$password"
+        printf 'GRANT %s TO %s;\nALTER ROLE %s SET role = %s;\n' "$role" "$login" "$login" "$role"
+        active="''${active:+$active,}'$login'"
+      done < <(service_logins)
+      printf "SELECT format('DROP ROLE %%I', rolname) FROM pg_roles WHERE rolname ~ '^(%s)_[0-9a-f]{8}\$' AND rolname NOT IN (%s)\\gexec\n" \
+        "${builtins.concatStringsSep "|" (builtins.attrValues serviceRoles)}" "$active"
     }
 
     init_database() {
