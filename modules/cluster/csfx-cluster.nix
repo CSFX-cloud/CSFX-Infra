@@ -364,6 +364,7 @@ let
     "csfx-etcd-members.socket"
     "csfx-ceph-client.service"
     "csfx-ceph-keys.socket"
+    "csfx-vault-principals.socket"
     "patroni.service"
     "csfx-haproxy.service"
     "csfx-db-init.service"
