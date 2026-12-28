@@ -179,6 +179,10 @@ let
       B_JWT=$(bundle_value JWT_SECRET ${paths.cpEnv}) \
       B_GARAGE_ADMIN=$(bundle_value GARAGE_ADMIN_TOKEN ${paths.cpEnv}) \
       B_OBJECT_KEY=$(bundle_value OBJECT_STORAGE_ENCRYPTION_KEY ${paths.cpEnv}) \
+      B_JWT_ACCEPTED=$(bundle_value JWT_SECRET_ACCEPTED ${paths.cpEnv}) \
+      B_DB_ACCEPTED=$(bundle_value DATABASE_PASSWORD_ACCEPTED ${paths.cpEnv}) \
+      B_SECRET_KEY=$(bundle_value CSFX_SECRET_KEY ${paths.cpEnv}) \
+      B_GENERATION=$(${coreutils}/cat ${paths.generationFile} 2> /dev/null) \
       B_DB=$(bundle_value DATABASE_URL ${paths.cpEnv} | ${pkgs.gnused}/bin/sed 's|.*://[^:]*:\([^@]*\)@.*|\1|') \
       B_SITE=$(bundle_value CSFX_SITE_SECRET ${paths.cpEnv}) \
       B_GARAGE_RPC=$(bundle_value GARAGE_RPC_SECRET ${paths.garageEnv}) \
@@ -200,7 +204,9 @@ let
         gateway_role_id: env.B_GATEWAY_ROLE, gateway_secret_id: env.B_GATEWAY_SECRET,
         registry_role_id: env.B_REGISTRY_ROLE, registry_secret_id: env.B_REGISTRY_SECRET,
         site_secret: env.B_SITE, ceph_fsid: env.B_CEPH_FSID,
-        ceph_mon_secret: env.B_CEPH_MON, ceph_admin_secret: env.B_CEPH_ADMIN
+        ceph_mon_secret: env.B_CEPH_MON, ceph_admin_secret: env.B_CEPH_ADMIN,
+        jwt_secret_accepted: env.B_JWT_ACCEPTED, db_password_accepted: env.B_DB_ACCEPTED,
+        secret_key: env.B_SECRET_KEY, rotation_generation: env.B_GENERATION
       } | with_entries(select(.value != "")))}'
     }
 
@@ -217,10 +223,19 @@ let
       [ "$(bundle_digest)" != "$(${coreutils}/cat ${paths.bundleDigestFile} 2> /dev/null)" ]
     }
 
+    published_generation() {
+      pki_bao read -format=json csfx-cluster/data/bundle 2> /dev/null | ${jq} -r '.data.data.rotation_generation // "0"' || true
+    }
+
     publish_bundle() {
-      local digest staging
+      local digest staging published
       digest=$(bundle_digest)
       [ -n "$digest" ] || return 0
+      published=$(published_generation)
+      if [ "''${published:-0}" -gt "$(${coreutils}/cat ${paths.generationFile} 2> /dev/null || echo 0)" ]; then
+        echo "[INFO] cluster bundle holds newer secrets, publishing waits until this node applied them"
+        return 0
+      fi
       staging=$(${coreutils}/mktemp)
       bundle_secrets > "$staging"
       pki_bao write csfx-cluster/data/bundle @"$staging" > /dev/null
@@ -413,5 +428,5 @@ let
   '';
 in
 {
-  inherit setupScript rotateCommand sshSignCommand publishBundle;
+  inherit setupScript rotateCommand sshSignCommand publishBundle rootToken;
 }

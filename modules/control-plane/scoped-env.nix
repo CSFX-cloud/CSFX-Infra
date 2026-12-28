@@ -6,6 +6,8 @@ let
     "DATABASE_URL"
     "DATABASE_DIRECT_URL"
     "JWT_SECRET"
+    "JWT_SECRET_ACCEPTED"
+    "DATABASE_PASSWORD_ACCEPTED"
     "CSFX_SECRET_KEY"
     "GARAGE_ADMIN_TOKEN"
     "OBJECT_STORAGE_ENCRYPTION_KEY"
@@ -27,8 +29,8 @@ let
     ${databaseRoles.shellFunctions envFile}
     if [ -n "''${3:-}" ]; then
       url=$(owner_database_url)
-      password=$(role_password "$3")
-      printf 'DATABASE_URL=postgres://%s:%s@%s\n' "$3" "$password" "''${url#*@}" >> "$target.tmp"
+      password=$(owner_password)
+      printf 'DATABASE_URL=postgres://%s:%s@%s\n' "$(login_role "$3" "$password")" "$(role_password "$3" "$password")" "''${url#*@}" >> "$target.tmp"
     fi
     ${pkgs.coreutils}/bin/mv "$target.tmp" "$target"
   '';

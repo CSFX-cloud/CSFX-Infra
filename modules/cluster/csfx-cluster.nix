@@ -46,6 +46,7 @@ let
   vipHealthScript = pkgs.writeShellScript "csfx-vip-health" ''
     [ ! -e ${cp.masterJoinPendingMarker} ]
     [ ! -e ${promoteMarker} ]
+    [ ! -e ${config.services.csfx-openbao.drainMarker} ]
     ${pkgs.curl}/bin/curl -sfk --max-time 3 https://localhost:8000/api/ready > /dev/null
     ${etcd.etcdctl} endpoint health > /dev/null
   '';
@@ -258,8 +259,8 @@ let
 
     printf '"%s" "%s"\n' "$db_user" "$db_pass" > "${pgbouncerDir}/userlist.txt"
     ${databaseRoles.shellFunctions cp.envFile}
-    for role in ${databaseRoles.roleList}; do
-      printf '"%s" "%s"\n' "$role" "$(role_password "$role")" >> "${pgbouncerDir}/userlist.txt"
+    service_logins | while read -r _ login password; do
+      printf '"%s" "%s"\n' "$login" "$password" >> "${pgbouncerDir}/userlist.txt"
     done
 
     cat > "${pgbouncerDir}/pgbouncer.ini" <<INI
