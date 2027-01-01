@@ -45,6 +45,8 @@ let
   '';
 
   localVolumeDir = "/var/lib/csfx-agent/volumes";
+  sshTrustDir = "/var/lib/csfx-ssh";
+  sshTrustMaxAgeMinutes = 7 * 24 * 60;
 
   volumeEnvironment = {
     CSFX_LOCAL_VOLUME_DIR = localVolumeDir;
@@ -217,7 +219,9 @@ in
 
   config = lib.mkIf cfg.enable {
     warnings = lib.optional (cfg.cephClientName != null || cfg.cephKeyringPath != null)
-      "services.csfx-agent.cephClientName and cephKeyringPath are ignored, every node receives its own Ceph key. Remove the old keyring file from the node";
+      "services.csfx-agent.cephClientName and cephKeyringPath are ignored, every node receives its own Ceph key. Remove the old keyring file from the node"
+    ++ lib.optional (cfg.enableSsh && cfg.registrationToken != "")
+      "services.csfx-agent.registrationToken carries no cluster CA fingerprint. Join with CSFX_JOIN in /etc/csfx/agent-join.env or place the cluster CA at /etc/csfx/ca.crt, otherwise ssh stays closed on this node";
 
     environment.systemPackages = [ pkgs.wireguard-tools pkgs.iproute2 ];
 
@@ -256,7 +260,7 @@ in
       polkit.enable = true;
       polkit.extraConfig = ''
         polkit.addRule(function(action, subject) {
-          var managedUnits = ["reboot.target", "poweroff.target"${lib.optionalString cfg.enableSsh '', "sshd.service"''}];
+          var managedUnits = ["reboot.target", "poweroff.target"];
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
               managedUnits.indexOf(action.lookup("unit")) !== -1 &&
               subject.user == "csfx-agent") {
@@ -280,6 +284,14 @@ in
               subject.user == "csfx-agent") {
             return polkit.Result.YES;
           }
+          ${lib.optionalString cfg.enableSsh ''
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              (action.lookup("unit") == "sshd.service" && ["start", "stop"].indexOf(action.lookup("verb")) !== -1 ||
+               action.lookup("unit") == "csfx-ssh-trust.service" && action.lookup("verb") == "start") &&
+              subject.user == "csfx-agent") {
+            return polkit.Result.YES;
+          }
+          ''}
           var growUnit = /^csfx-fsgrow@(rbd|loop)[0-9]+\.service$/;
           if (action.id == "org.freedesktop.systemd1.manage-units" &&
               action.lookup("verb") == "start" &&
@@ -313,7 +325,7 @@ in
         rssh = {
           enable = true;
           settings = {
-            auth_key_file = "/var/lib/csfx-agent/ssh-sudo-keys";
+            auth_key_file = "${sshTrustDir}/sudo-keys";
             cue = true;
           };
         };
@@ -351,6 +363,9 @@ in
         "d /var/lib/csfx 0750 csfx-agent csfx-updater -"
       ] ++ lib.optionals (cfg.cephMonHosts != "") [
         "d /mnt/csfx-volumes 0750 csfx-agent csfx-agent -"
+      ] ++ lib.optionals cfg.enableSsh [
+        "d ${sshTrustDir} 0755 root root -"
+        "d ${sshTrustDir}/principals 0755 root root -"
       ];
       services = {
         csfx-agent = {
@@ -478,6 +493,43 @@ in
           };
         };
 
+        csfx-ssh-trust = lib.mkIf cfg.enableSsh {
+          description = "CSFX ssh user ca and principals";
+          serviceConfig = {
+            Type = "oneshot";
+            EnvironmentFile = "-/etc/csfx/agent-join.env";
+            ExecStart = "${cfg.package}/bin/csfx-agent --ssh-trust";
+            ReadWritePaths = [ sshTrustDir ];
+            CapabilityBoundingSet = "CAP_DAC_READ_SEARCH";
+            NoNewPrivileges = true;
+            PrivateNetwork = true;
+            PrivateTmp = true;
+            PrivateDevices = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectKernelLogs = true;
+            ProtectControlGroups = true;
+            MemoryMax = "64M";
+            TimeoutStartSec = 30;
+          };
+        };
+
+        csfx-ssh-trust-expiry = lib.mkIf cfg.enableSsh {
+          description = "Remove ssh trust that the cluster no longer renews";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.findutils}/bin/find ${sshTrustDir} \\( -name user-ca.pub -o -name sudo-keys \\) -mmin +${toString sshTrustMaxAgeMinutes} -print -delete";
+            ReadWritePaths = [ sshTrustDir ];
+            CapabilityBoundingSet = "";
+            NoNewPrivileges = true;
+            PrivateNetwork = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+          };
+        };
+
         csfx-guest-kernel-link = lib.mkIf cfg.enableFirecracker {
           description = "Link CSFX guest kernel image into agent state directory";
           wantedBy = [ "csfx-agent.service" ];
@@ -502,6 +554,14 @@ in
       };
     };
 
+    systemd.timers.csfx-ssh-trust-expiry = lib.mkIf cfg.enableSsh {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "15min";
+        OnUnitActiveSec = "1h";
+      };
+    };
+
     services.openssh = lib.mkIf cfg.enableSsh {
       enable = true;
       authorizedKeysFiles = lib.mkForce [ "none" ];
@@ -510,9 +570,8 @@ in
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
         AllowUsers = [ "csfx" ];
-        TrustedUserCAKeys = "/var/lib/csfx-agent/ssh-user-ca.pub";
-        AuthorizedPrincipalsCommand = "/run/wrappers/bin/csfx-ssh-principals --ssh-principals %u";
-        AuthorizedPrincipalsCommandUser = "csfx-agent";
+        TrustedUserCAKeys = "${sshTrustDir}/user-ca.pub";
+        AuthorizedPrincipalsFile = "${sshTrustDir}/principals/%u";
         PubkeyAcceptedAlgorithms = lib.mkIf cfg.sshHardwareKeyRequired
           "sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com";
       };
@@ -521,12 +580,6 @@ in
     nixpkgs.overlays = lib.mkIf cfg.enableSsh [ requireTouchForSudo ];
 
     security.tpm2.enable = true;
-
-    security.wrappers.csfx-ssh-principals = lib.mkIf cfg.enableSsh {
-      source = "${agentBin}/bin/csfx-agent";
-      owner = "root";
-      group = "root";
-    };
 
     systemd.services.sshd.wantedBy = lib.mkIf cfg.enableSsh (lib.mkForce [ ]);
 
