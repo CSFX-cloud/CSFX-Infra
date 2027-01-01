@@ -57,11 +57,22 @@ let
     fi
   '';
 
+  sharedPrefixes = [ "/csfx/leaders/" "/csfx/ipam/" ];
+
+  grantTarget = grant:
+    if grant ? prefix then ''--prefix=true ${grant.access} "${grant.prefix}"''
+    else ''${grant.access} "${grant.start}" "${grant.end}"'';
+
   grantCommands = user: lib.concatMapStrings
     (grant: ''
-      ctl role grant-permission ${user} --prefix=true ${grant.access} "${grant.prefix}" > /dev/null
+      ctl role grant-permission ${user} ${grantTarget grant} > /dev/null
     '')
-    roles.${user};
+    roles.${user}
+  + lib.concatMapStrings
+    (prefix: ''
+      revoke_prefix ${user} ${prefix}
+    '')
+    sharedPrefixes;
 
   userCommands = lib.concatMapStrings
     (user: ''
@@ -91,6 +102,15 @@ let
     ensure_user() {
       listed user "$1" || ctl user add "$1" --no-password > /dev/null
       ctl user grant-role "$1" "$1" > /dev/null
+    }
+
+    revoke_prefix() {
+      local granted
+      granted=$(ctl role get "$1" | ${pkgs.coreutils}/bin/tr -d '\0')
+      if ${pkgs.gnugrep}/bin/grep -qF "(prefix $2)" <<< "$granted"; then
+        ctl role revoke-permission "$1" --prefix=true "$2" > /dev/null
+        echo "[INFO] etcd shared prefix revoked role=$1 prefix=$2"
+      fi
     }
 
     patroni_login() {
