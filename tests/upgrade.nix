@@ -64,7 +64,7 @@ let
         machine.succeed("test -f /var/lib/csfx-data/csfx/.setup-complete")
         machine.succeed("sha256sum -c /root/cp-env.sha256")
         machine.succeed("csfx-etcdctl get /csfx/test/sentinel --print-value-only | grep -x sentinel")
-        machine.succeed(f"{HEALTH} | grep -E '^(200|401)$'")
+        machine.succeed(f"{HEALTH} | grep -x 204")
 
 
     def scenario():
