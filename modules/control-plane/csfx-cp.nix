@@ -232,6 +232,13 @@ in
       description = "RKE2 node images offered for Kubernetes clusters, keyed by version. Cluster creation is refused while empty.";
     };
 
+    postgres.nodeImages = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = lib.literalExpression ''{ "17" = "ghcr.io/csfx-cloud/csfx-postgres-node:1.0.0-pg17"; }'';
+      description = "PostgreSQL node images offered for managed databases, keyed by major version. Database creation is refused while empty.";
+    };
+
     schedulerStrategy = lib.mkOption {
       type = lib.types.enum [ "spread" "binpack" ];
       default = "spread";
@@ -502,6 +509,7 @@ in
             CSFX_SSH_APPROVAL_REQUIRED = lib.boolToString cfg.ssh.approvalRequired;
             CSFX_SSH_HARDWARE_KEY_REQUIRED = lib.boolToString cfg.ssh.hardwareKeyRequired;
             CSFX_RKE2_IMAGES = lib.concatStringsSep "," (lib.mapAttrsToList (version: image: "${version}=${image}") cfg.kubernetes.nodeImages);
+            CSFX_POSTGRES_IMAGES = lib.concatStringsSep "," (lib.mapAttrsToList (version: image: "${version}=${image}") cfg.postgres.nodeImages);
           } // lib.optionalAttrs hasSiteBuilder {
             SITE_BUILDER_URL = "http://localhost:${toString siteBuilderPort}";
           } // lib.optionalAttrs hasDashboard { APP_URL = dashboardUrl; };

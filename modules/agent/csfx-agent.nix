@@ -384,6 +384,7 @@ in
             CSFX_GATEWAY_URL = cfg.gatewayUrl;
             CSFX_HEARTBEAT_INTERVAL = toString cfg.heartbeatInterval;
             CSFX_AGENT_PORT = toString cfg.agentPort;
+            CSFX_LOCAL_ZONE = cfg.localDns.zone;
           } // lib.optionalAttrs cfg.enableSsh {
             CSFX_SSH_CONTROL = "1";
           } // lib.optionalAttrs (cfg.tpmTcti != null) {
@@ -404,7 +405,6 @@ in
           } // lib.optionalAttrs (cfg.registryMirror != null) {
             CSFX_REGISTRY_MIRROR = cfg.registryMirror;
           } // lib.optionalAttrs (cfg.localDns.servers != [ ]) {
-            CSFX_LOCAL_ZONE = cfg.localDns.zone;
             CSFX_LOCAL_DNS_SERVERS = lib.concatStringsSep "," cfg.localDns.servers;
           };
         };
