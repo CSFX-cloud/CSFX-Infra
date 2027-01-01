@@ -478,7 +478,7 @@ in
           description = "CSFX API Gateway";
           bin = gatewayBin;
           binName = "api-gateway";
-          secrets = [ "DATABASE_URL" "JWT_SECRET" "CSFX_SECRET_KEY" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" ];
+          secrets = [ "DATABASE_URL" "JWT_SECRET" "JWT_SECRET_ACCEPTED" "CSFX_SECRET_KEY" "GARAGE_ADMIN_TOKEN" "OBJECT_STORAGE_ENCRYPTION_KEY" "CSFX_ENV_ENCRYPTION_KEY" "CSFX_SITE_SECRET" ];
           listenAddr = "0.0.0.0";
           stateDirectory = "csfx-cp";
           path = [ pkgs.postgresql_16 ];

@@ -4,6 +4,9 @@ set -euo pipefail
 CLUSTER_CA="${CLUSTER_CA:-/etc/csfx/ca.crt}"
 TLS_DIR="${TLS_DIR:-/var/lib/csfx-data/openbao/tls}"
 OPENBAO_URL="${OPENBAO_URL:-https://127.0.0.1:8200}"
+PRINCIPAL_SOCKET="${PRINCIPAL_SOCKET:-/run/csfx-vault-principals.sock}"
+REGISTRY_ROLE_ID="${REGISTRY_ROLE_ID:-/etc/csfx/openbao-registry-role-id}"
+REGISTRY_SECRET_ID="${REGISTRY_SECRET_ID:-/etc/csfx/openbao-registry-secret-id}"
 GATEWAY_UNIT="${GATEWAY_UNIT:-csfx-api-gateway.service}"
 KEY_SEARCH_PATHS=(/etc/csfx /var/lib/csfx-cp /var/lib/private /var/lib/csfx-agent "$TLS_DIR")
 FORBIDDEN_ENVIRONMENT='^(CSFX_CA_KEY_PEM|CSFX_CA_CERT_PEM|PATRONI_[A-Z_]*|ETCD_PEER_[A-Z_]*|GARAGE_RPC_SECRET|OPENBAO_SEAL[A-Z_]*)='
@@ -154,6 +157,51 @@ check_ssh_sudo() {
   fi
 }
 
+registry_call() {
+  curl -s --cacert "$CLUSTER_CA" --cert "$TLS_DIR/server.crt" --key "$TLS_DIR/server.key" \
+    -H "X-Vault-Token: $1" -X "$2" --data "$4" "${@:5}" "$OPENBAO_URL/v1/$3"
+}
+
+check_registry_token() {
+  local role=csfx-vault-isolation-probe credentials token status method path body
+  credentials=$(jq -n --rawfile role "$REGISTRY_ROLE_ID" --rawfile secret "$REGISTRY_SECRET_ID" \
+    '{role_id: ($role | rtrimstr("\n")), secret_id: ($secret | rtrimstr("\n"))}')
+  token=$(registry_call "" POST auth/approle/login "$credentials" | jq -r '.auth.client_token // empty') || true
+  if [ -z "$token" ]; then
+    fail "registry login failed, its openbao rights are unchecked"
+    return
+  fi
+  while IFS='|' read -r method path body; do
+    status=$(registry_call "$token" "$method" "$path" "$body" -o /dev/null -w '%{http_code}') || true
+    if [ "$status" = 403 ]; then
+      log INFO "openbao refuses the registry path=$path"
+    else
+      fail "openbao did not refuse the registry status=$status path=$path"
+    fi
+  done << REQUESTS
+PUT|sys/policies/acl/$role|{"policy":"path \\"csfx-cluster/*\\" { capabilities = [\\"read\\"] }"}
+POST|auth/approle/role/$role|{"token_policies":["csfx-node"]}
+POST|csfx-pki-agents/sign/master|{"common_name":"probe.agents.csfx.invalid"}
+REQUESTS
+  registry_call "$token" POST auth/token/revoke-self '{}' > /dev/null || true
+}
+
+check_vault_principals() {
+  local id=00000000-0000-0000-0000-000000000000 request expected reply
+  while IFS='|' read -r request expected; do
+    reply=$(printf '%s\n' "$request" | socat -t 60 - "UNIX-CONNECT:$PRINCIPAL_SOCKET") || true
+    if [ "$reply" = "$expected" ]; then
+      log INFO "vault principal helper answered request=\"$request\" reply=\"$reply\""
+    else
+      fail "vault principal helper answered request=\"$request\" reply=\"$reply\" expected=\"$expected\""
+    fi
+  done << REQUESTS
+apply $id $id isolation-probe PROBE_*|ok
+apply $id $id isolation-probe ../../sys|error invalid scope
+remove $id $id isolation-probe|ok
+REQUESTS
+}
+
 check_intermediate() {
   local purpose="$1" name="$2" domain="$3" pem text
   pem=$(bao_get "csfx-pki-$purpose/ca/pem") || { fail "intermediate missing purpose=$purpose"; return; }
@@ -176,6 +224,8 @@ main() {
   check_agent_certificate_login
   check_gateway_ssh_signing
   check_ssh_sudo
+  check_registry_token
+  check_vault_principals
   for entry in "${INTERMEDIATES[@]}"; do
     IFS='|' read -r purpose name domain <<< "$entry"
     check_intermediate "$purpose" "$name" "$domain"

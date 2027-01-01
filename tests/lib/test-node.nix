@@ -9,7 +9,9 @@
       pkgs.etcd
       pkgs.jq
       pkgs.openssl
+      pkgs.postgresql_16
       (pkgs.writeShellScriptBin "csfx-pki-isolation" (builtins.readFile ../pki-isolation.sh))
+      pkgs.socat
     ];
 
     virtualisation = {

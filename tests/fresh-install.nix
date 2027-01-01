@@ -18,6 +18,7 @@ pkgs.testers.runNixOSTest {
     def scenario():
         start_all()
         assert_node_healthy()
+        assert_secrets_rotate()
         machine.shutdown()
         machine.start()
         assert_node_healthy()

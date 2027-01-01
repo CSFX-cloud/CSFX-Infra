@@ -60,19 +60,29 @@ let
     inherit pkgs bao clusterCa tlsDir peersFile apiPort;
   };
 
+  paths = {
+    inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealCredential readSealKey roleIdFile secretIdFile
+      registryRoleIdFile registrySecretIdFile apiPort rootGenerationPort;
+    markerFile = pkiMarkerFile;
+    bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
+    generationFile = "/etc/csfx/secrets-generation";
+    cpEnv = cp.envFile;
+    garageEnv = "/etc/csfx/garage.env";
+    cephEnv = "/etc/csfx/ceph.env";
+    superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
+    replicationPasswordFile = "/etc/csfx/patroni-replication-password";
+  };
+
   pki = import ./openbao-pki.nix {
-    inherit pkgs pkiClient zone meshCidr;
-    paths = {
-      inherit initFile tlsDir clusterCa legacyCaCert legacyCaKey sealCredential readSealKey roleIdFile secretIdFile
-        registryRoleIdFile registrySecretIdFile apiPort rootGenerationPort;
-      markerFile = pkiMarkerFile;
-      bundleDigestFile = "/etc/csfx/openbao-bundle.sha256";
-      cpEnv = cp.envFile;
-      garageEnv = "/etc/csfx/garage.env";
-      cephEnv = "/etc/csfx/ceph.env";
-      superuserPasswordFile = "/etc/csfx/patroni-superuser-password";
-      replicationPasswordFile = "/etc/csfx/patroni-replication-password";
-    };
+    inherit pkgs pkiClient zone meshCidr paths;
+  };
+
+  secretsRunDir = "csfx-secrets";
+  rotation = import ./secrets-rotation.nix {
+    inherit pkgs pkiClient paths;
+    inherit (pki) rootToken publishBundle;
+    inherit (etcd) etcdctl;
+    runDir = "/run/${secretsRunDir}";
   };
 
   meshAddressScript = pkgs.writeShellScript "csfx-openbao-mesh-address" ''
@@ -378,6 +388,8 @@ let
   '';
 in
 {
+  imports = [ ./vault-principals.nix ];
+
   options.services.csfx-openbao = {
     enable = lib.mkEnableOption "highly available OpenBao secrets service (raft over the management mesh, static auto-unseal, mutual tls)";
 
@@ -405,6 +417,14 @@ in
       description = "OpenBao credentials per control plane unit, used to obtain its service certificate";
     };
 
+    drainMarker = lib.mkOption {
+      type = lib.types.str;
+      default = rotation.drainMarker;
+      readOnly = true;
+      internal = true;
+      description = "While this file exists the node applies rotated secrets and gives up the floating address";
+    };
+
     pkiClient = lib.mkOption {
       type = lib.types.str;
       default = pkiClient;
@@ -430,7 +450,7 @@ in
 
     networking.firewall.interfaces.wgmgmt0.allowedTCPPorts = [ apiPort clusterPort ];
 
-    environment.systemPackages = [ pki.rotateCommand pki.sshSignCommand ] ++ pki.sshKeyCommands;
+    environment.systemPackages = [ pki.rotateCommand pki.sshSignCommand rotation.rotateCommand ] ++ pki.sshKeyCommands;
 
     systemd = {
       services = {
@@ -494,13 +514,37 @@ in
             ExecStart = reconcileScript;
           };
         };
+
+        csfx-secrets-sync = {
+          description = "CSFX cluster secret rotation on this master";
+          after = [ "csfx-openbao-init.service" ];
+          restartIfChanged = false;
+          environment.HOME = runDir;
+          unitConfig.ConditionPathExists = cp.controlPlaneConditions;
+          serviceConfig = {
+            Type = "oneshot";
+            RuntimeDirectory = secretsRunDir;
+            RuntimeDirectoryMode = "0700";
+            ExecStart = rotation.syncScript;
+          };
+        };
       };
 
-      timers.csfx-openbao-reconcile = {
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          OnBootSec = "60s";
-          OnUnitActiveSec = "30s";
+      timers = {
+        csfx-openbao-reconcile = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "60s";
+            OnUnitActiveSec = "30s";
+          };
+        };
+
+        csfx-secrets-sync = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "90s";
+            OnUnitInactiveSec = "15s";
+          };
         };
       };
 
