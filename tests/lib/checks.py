@@ -98,7 +98,7 @@ def etcd_put_as(user, key):
 def assert_etcd_boundaries():
     machine.wait_until_succeeds("csfx-etcdctl auth status | grep -F 'Authentication Status: true'", timeout=300)
     for user, key in FOREIGN_ETCD_KEYS:
-        machine.wait_until_succeeds(f"{etcd_put_as(user, key)} | grep -F 'permission denied'", timeout=300)
+        machine.wait_until_succeeds(f"({etcd_put_as(user, key)} || true) | grep -F 'permission denied'", timeout=300)
     for user, key in OWN_ETCD_KEYS:
         machine.succeed(etcd_put_as(user, key))
         machine.succeed(f"csfx-etcdctl del {key}")
