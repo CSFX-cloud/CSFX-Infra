@@ -393,6 +393,7 @@ in
             NoNewPrivileges = true;
             CapabilityBoundingSet = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
             AmbientCapabilities = [ "CAP_NET_ADMIN" "CAP_NET_RAW" "CAP_NET_BIND_SERVICE" "CAP_CHOWN" "CAP_FOWNER" ];
+            MemoryMax = "2G";
           };
 
           environment = {
