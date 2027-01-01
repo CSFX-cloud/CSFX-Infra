@@ -1,13 +1,23 @@
 let
   readWrite = prefix: { inherit prefix; access = "readwrite"; };
   read = prefix: { inherit prefix; access = "read"; };
-  leaders = readWrite "/csfx/leaders/";
+  leader = name: readWrite "/csfx/leaders/${name}";
+  networkAddresses = {
+    start = "/csfx/ipam/0";
+    end = "/csfx/ipam/g";
+    access = "readwrite";
+  };
 in
 {
   gateway = [
     (read "")
     (readWrite "/csfx/config/")
-    leaders
+    (leader "audit-forward")
+    (leader "function-warmer")
+    (leader "gateway-reconciler")
+    (leader "ingress-sync")
+    (leader "managed-services")
+    (leader "secret-rotation")
     (readWrite "traefik/")
     (readWrite "/skydns/")
   ];
@@ -16,16 +26,16 @@ in
     (readWrite "/csfx/updater/")
   ];
   registry = [
-    (readWrite "/csfx/ipam/")
+    (readWrite "/csfx/ipam/mgmt")
     (readWrite "/csfx/updater/fleet/")
     (read "/csfx/updater/rollout/")
     (read "/csfx/config/")
   ];
-  scheduler = [ leaders ];
-  volume-manager = [ leaders ];
-  failover-controller = [ leaders ];
-  sdn-controller = [ (readWrite "/csfx/ipam/") ];
-  object-storage = [ leaders (readWrite "/csfx/object-storage/") ];
+  scheduler = [ (leader "scheduler") ];
+  volume-manager = [ (leader "volume-manager") ];
+  failover-controller = [ (leader "failover-controller") ];
+  sdn-controller = [ networkAddresses ];
+  object-storage = [ (readWrite "/csfx/object-storage/") ];
   patroni = [ (readWrite "/service/csfx/") ];
   traefik = [ (read "traefik") ];
   coredns = [ (read "/skydns") ];

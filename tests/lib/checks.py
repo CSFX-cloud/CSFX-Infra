@@ -4,6 +4,20 @@ PKI_ISOLATION = "csfx-pki-isolation"
 SSH_TRUST_ISOLATION = "csfx-ssh-trust-isolation"
 SSH_USER_CA = "/var/lib/csfx-ssh/user-ca.pub"
 HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/public-key"
+ETCD_CLIENT = "/etc/csfx/etcd-client"
+FOREIGN_ETCD_KEYS = [
+    ("volume-manager", "/csfx/leaders/scheduler"),
+    ("object-storage", "/csfx/leaders/failover-controller"),
+    ("gateway", "/csfx/leaders/scheduler"),
+    ("sdn-controller", "/csfx/ipam/mgmt/10.100.255.250"),
+    ("sdn-controller", "/csfx/ipam/mgmt-sites/block/250"),
+    ("registry", "/csfx/ipam/00000000-0000-0000-0000-000000000000/10.0.0.2"),
+]
+OWN_ETCD_KEYS = [
+    ("sdn-controller", "/csfx/ipam/00000000-0000-0000-0000-000000000000/10.0.0.2"),
+    ("sdn-controller", "/csfx/ipam/ffffffff-ffff-ffff-ffff-ffffffffffff/10.0.0.2"),
+    ("registry", "/csfx/ipam/mgmt/10.100.255.250"),
+]
 SETTLE_SECONDS = 60
 FAILED_GRACE_SECONDS = 120
 FAILED_POLL_SECONDS = 5
@@ -77,6 +91,19 @@ def assert_console_registers_ssh_keys():
         machine.succeed(f"{as_console} {command} remove vmtest")
 
 
+def etcd_put_as(user, key):
+    return f"csfx-etcdctl --cert={ETCD_CLIENT}/{user}.crt --key={ETCD_CLIENT}/{user}.key put {key} probe 2>&1"
+
+
+def assert_etcd_boundaries():
+    machine.wait_until_succeeds("csfx-etcdctl auth status | grep -F 'Authentication Status: true'", timeout=300)
+    for user, key in FOREIGN_ETCD_KEYS:
+        machine.wait_until_succeeds(f"({etcd_put_as(user, key)} || true) | grep -F 'permission denied'", timeout=300)
+    for user, key in OWN_ETCD_KEYS:
+        machine.succeed(etcd_put_as(user, key))
+        machine.succeed(f"csfx-etcdctl del {key}")
+
+
 def assert_node_healthy():
     machine.wait_for_unit("csfx-cp-ready.service", timeout=1200)
     wait_healthy()
@@ -86,6 +113,7 @@ def assert_node_healthy():
     assert_no_failed_units()
     assert_openbao_material()
     machine.succeed(PKI_ISOLATION)
+    assert_etcd_boundaries()
     machine.succeed(f"{CONSOLE_HELPER} diagnose-summary")
     assert_console_registers_ssh_keys()
 
