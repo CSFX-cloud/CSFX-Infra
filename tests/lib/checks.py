@@ -3,7 +3,7 @@ import time
 PKI_ISOLATION = "csfx-pki-isolation"
 SSH_TRUST_ISOLATION = "csfx-ssh-trust-isolation"
 SSH_USER_CA = "/var/lib/csfx-ssh/user-ca.pub"
-HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/public-key"
+HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/ready"
 ETCD_CLIENT = "/etc/csfx/etcd-client"
 FOREIGN_ETCD_KEYS = [
     ("volume-manager", "/csfx/leaders/scheduler"),
@@ -38,7 +38,7 @@ DIAGNOSTIC_JOURNAL = "journalctl -b --no-pager -o short-monotonic -n 400 -u 'csf
 
 
 def wait_healthy():
-    machine.wait_until_succeeds(f"{HEALTH} | grep -E '^(200|401)$'", timeout=900)
+    machine.wait_until_succeeds(f"{HEALTH} | grep -x 204", timeout=900)
 
 
 def snapshot():

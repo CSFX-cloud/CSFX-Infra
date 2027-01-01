@@ -82,7 +82,7 @@ pkgs.writeShellScriptBin "csfx-status" ''
     printf "''${RED}unreachable''${RESET}\n"
   fi
   printf "api-gateway: "
-  if ${pkgs.curl}/bin/curl -sfk https://localhost:8000/api/public-key > /dev/null 2>&1; then
+  if ${pkgs.curl}/bin/curl -sfk https://localhost:8000/api/ready > /dev/null 2>&1; then
     printf "''${GREEN}healthy''${RESET}\n"
   else
     printf "''${RED}unreachable''${RESET}\n"
