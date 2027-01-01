@@ -1,6 +1,8 @@
 import time
 
 PKI_ISOLATION = "csfx-pki-isolation"
+SSH_TRUST_ISOLATION = "csfx-ssh-trust-isolation"
+SSH_USER_CA = "/var/lib/csfx-ssh/user-ca.pub"
 HEALTH = "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8000/api/public-key"
 SETTLE_SECONDS = 60
 FAILED_GRACE_SECONDS = 120
@@ -86,6 +88,11 @@ def assert_node_healthy():
     machine.succeed(PKI_ISOLATION)
     machine.succeed(f"{CONSOLE_HELPER} diagnose-summary")
     assert_console_registers_ssh_keys()
+
+
+def assert_agent_cannot_open_ssh():
+    machine.wait_for_file(SSH_USER_CA, timeout=300)
+    machine.succeed(SSH_TRUST_ISOLATION)
 
 
 def env_value(name):
