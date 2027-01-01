@@ -10,6 +10,12 @@ let
     inherit (versions.csfx.agent.${arch}) url sha256;
   };
 
+  requireTouchForSudo = _: prev: {
+    pam_rssh = prev.pam_rssh.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ../../pkgs/pam-rssh-touch-required.patch ];
+    });
+  };
+
   agentBin = pkgs.runCommand "csfx-agent" { } ''
     mkdir -p $out/bin
     cp ${agentSrc} $out/bin/csfx-agent
@@ -134,7 +140,7 @@ in
     enableSsh = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Run sshd for the csfx user, trusting only short-lived certificates from the cluster OpenBao SSH CA that name this node";
+      description = "Run sshd for the csfx user, trusting only short-lived certificates from the cluster OpenBao SSH CA that name this node. sudo needs a forwarded hardware key registered with csfx-ssh-sudo-key";
     };
 
     sshHardwareKeyRequired = lib.mkOption {
@@ -303,7 +309,16 @@ in
           }
         });
       '';
-      sudo.wheelNeedsPassword = lib.mkIf cfg.enableSsh false;
+      pam = lib.mkIf cfg.enableSsh {
+        rssh = {
+          enable = true;
+          settings = {
+            auth_key_file = "/var/lib/csfx-agent/ssh-sudo-keys";
+            cue = true;
+          };
+        };
+        services.sudo.rssh = true;
+      };
     };
 
     users = {
@@ -502,6 +517,8 @@ in
           "sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com";
       };
     };
+
+    nixpkgs.overlays = lib.mkIf cfg.enableSsh [ requireTouchForSudo ];
 
     security.tpm2.enable = true;
 
