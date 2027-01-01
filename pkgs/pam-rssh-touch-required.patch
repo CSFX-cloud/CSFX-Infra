@@ -1,0 +1,9 @@
+--- a/src/sign_verify.rs
++++ b/src/sign_verify.rs
+@@ -145,3 +145,6 @@
+             let sig: proto::SkSignature = from_bytes(ssh_sig)?;
++            if sig.flags & 1 == 0 {
++                return Err(RsshErr::SignVerifyErr.into_ptr());
++            }
+             let app = match pubkey {
+                 PublicKey::SkEcDsa(k) => &k.application,

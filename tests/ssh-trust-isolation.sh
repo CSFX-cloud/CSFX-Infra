@@ -20,12 +20,12 @@ as_agent() {
 
 login() {
   ssh -i "$workdir/admin" -o CertificateFile="$1" -o IdentitiesOnly=yes -o BatchMode=yes \
-    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null csfx@localhost "sudo id -u" 2>&1
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null csfx@localhost "id -un" 2>&1
 }
 
 check_trust_is_read_only() {
   local file
-  for file in "$TRUST_DIR/user-ca.pub" "$TRUST_DIR/principals/csfx"; do
+  for file in "$TRUST_DIR/user-ca.pub" "$TRUST_DIR/principals/csfx" "$TRUST_DIR/sudo-keys"; do
     [ "$(stat -c '%U:%a' "$file")" = "root:644" ] || fail "ssh trust is not owned by root file=$file"
     if as_agent sh -c "echo forged >> '$file'" 2> /dev/null; then
       fail "agent can write ssh trust file=$file"
@@ -39,9 +39,10 @@ check_trust_is_read_only() {
 plant_forged_trust() {
   local agent_id="$1" payload signature chain
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-    -subj "/CN=CSFX Tickets CA" -addext "subjectAltName=DNS:signer.tickets.csfx.invalid" \
+    -subj "/CN=CSFX Services CA" -addext "subjectAltName=DNS:registry.services.csfx.invalid" \
     -keyout "$workdir/signer.key" -out "$workdir/signer.crt" 2> /dev/null
-  printf 'csfx-ssh-trust.%s.%s.%s' "$agent_id" "$(date +%s)" "$(cut -d' ' -f1,2 "$workdir/forged-ca.pub")" > "$workdir/payload"
+  printf 'csfx-ssh-trust:{"agent_id":"%s","issued_at":%s,"user_ca":"%s","sudo_keys":[]}' \
+    "$agent_id" "$(date +%s)" "$(cut -d' ' -f1,2 "$workdir/forged-ca.pub")" > "$workdir/payload"
   payload=$(basenc --base64url -w0 < "$workdir/payload" | tr -d '=')
   signature=$(openssl dgst -sha256 -sign "$workdir/signer.key" "$workdir/payload" | basenc --base64url -w0 | tr -d '=')
   chain=$(basenc --base64url -w0 < "$workdir/signer.crt" | tr -d '=')
