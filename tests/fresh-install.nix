@@ -19,6 +19,7 @@ pkgs.testers.runNixOSTest {
         start_all()
         assert_node_healthy()
         assert_agent_cannot_open_ssh()
+        assert_secrets_rotate()
         machine.shutdown()
         machine.start()
         assert_node_healthy()

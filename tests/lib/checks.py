@@ -10,6 +10,12 @@ FAILED_POLL_SECONDS = 5
 AGENT_CONFIG = "/var/lib/csfx-agent/config.json"
 OPENBAO_MATERIAL = "/etc/csfx/ca.crt /etc/csfx/openbao-init.json /etc/csfx/openbao-*-client.crt"
 CONSOLE_HELPER = "$(grep -o '/nix/store/[^ ]*-csfx-console-helper' /etc/sudoers | head -n 1)"
+GATEWAY_PID = "systemctl show -p MainPID --value csfx-api-gateway.service"
+OPENBAO_TLS = "/var/lib/csfx-data/openbao/tls"
+OPENBAO_LOGIN = (
+    f"--cacert /etc/csfx/ca.crt --cert {OPENBAO_TLS}/server.crt --key {OPENBAO_TLS}/server.key "
+    "https://127.0.0.1:8200/v1/auth/approle/login"
+)
 DIAGNOSTIC_JOURNAL = "journalctl -b --no-pager -o short-monotonic -n 400 -u 'csfx-*' -u etcd -u patroni"
 
 
@@ -73,6 +79,69 @@ def assert_node_healthy():
 def assert_agent_cannot_open_ssh():
     machine.wait_for_file(SSH_USER_CA, timeout=300)
     machine.succeed(SSH_TRUST_ISOLATION)
+
+
+def env_value(name):
+    return machine.succeed(f"sed -n 's/^{name}=//p' /etc/csfx/cp.env").strip()
+
+
+def owner_password():
+    return env_value("DATABASE_URL").split("@")[0].rsplit(":", 1)[1]
+
+
+def cluster_secrets():
+    return {
+        "jwt": env_value("JWT_SECRET"),
+        "owner": owner_password(),
+        "superuser": machine.succeed("cat /etc/csfx/patroni-superuser-password"),
+        "replication": machine.succeed("cat /etc/csfx/patroni-replication-password"),
+        "gateway": machine.succeed("cat /etc/csfx/openbao-secret-id").strip(),
+        "registry": machine.succeed("cat /etc/csfx/openbao-registry-secret-id").strip(),
+    }
+
+
+def database_login(role, password, database):
+    return f"PGPASSWORD={password} psql -h 127.0.0.1 -p 5432 -U {role} -tAc 'SELECT 1' {database}"
+
+
+def approle_login(role_id_file, secret_id):
+    return (
+        f"jq -n --rawfile role {role_id_file} --arg secret {secret_id} "
+        "'{role_id: ($role | rtrimstr(\"\\n\")), secret_id: $secret}' "
+        f"| curl -sf {OPENBAO_LOGIN} -d @-"
+    )
+
+
+def credential_checks(secrets):
+    return [
+        database_login("csfx", secrets["owner"], "csfx"),
+        database_login("postgres", secrets["superuser"], "postgres"),
+        approle_login("/etc/csfx/openbao-role-id", secrets["gateway"]),
+        approle_login("/etc/csfx/openbao-registry-role-id", secrets["registry"]),
+    ]
+
+
+def assert_secrets_rotate():
+    before = cluster_secrets()
+    for check in credential_checks(before):
+        machine.succeed(check)
+    machine.wait_until_succeeds("csfx-secrets-rotate >&2", timeout=3000)
+    after = cluster_secrets()
+    unchanged = [name for name, value in before.items() if after[name] == value]
+    assert not unchanged, f"secrets were not rotated: {unchanged}"
+    for check in credential_checks(before):
+        machine.fail(check)
+    for check in credential_checks(after):
+        machine.succeed(check)
+    assert env_value("CSFX_SECRET_KEY") == before["jwt"], "stored provider secrets lost their key"
+    assert not env_value("JWT_SECRET_ACCEPTED"), "the previous jwt secret is still accepted"
+    gateway = machine.succeed(f"tr '\\0' '\\n' < /proc/$({GATEWAY_PID})/environ")
+    assert f"JWT_SECRET={after['jwt']}" in gateway.splitlines(), "the gateway signs with another secret"
+    logins = database_login("postgres", after["superuser"], "postgres").replace(
+        "SELECT 1", "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname ~ $re$^csfx_.*_[0-9a-f]{8}$re$"
+    )
+    assert machine.succeed(logins).strip() == "8", "previous database logins still exist"
+    assert_node_healthy()
 
 
 def dump_diagnostics():
