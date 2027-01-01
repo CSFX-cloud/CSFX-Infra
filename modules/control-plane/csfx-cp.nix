@@ -635,6 +635,7 @@ in
             CSFX_SITE_REGISTRY_INSECURE = "1";
           };
           envFiles = [ siteEnvFile ];
+          extraServiceConfig.MemoryMax = "2G";
         });
 
         csfx-updater = lib.mkIf hasUpdater {
