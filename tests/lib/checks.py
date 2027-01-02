@@ -104,6 +104,10 @@ def assert_etcd_boundaries():
         machine.succeed(f"csfx-etcdctl del {key}")
 
 
+def assert_kernel_locked_down():
+    machine.succeed("grep -F '[integrity]' /sys/kernel/security/lockdown")
+
+
 def assert_node_healthy():
     machine.wait_for_unit("csfx-cp-ready.service", timeout=1200)
     wait_healthy()
@@ -111,6 +115,7 @@ def assert_node_healthy():
     looping = restarting_units()
     assert not looping, f"units restart in a loop: {looping}"
     assert_no_failed_units()
+    assert_kernel_locked_down()
     assert_openbao_material()
     machine.succeed(PKI_ISOLATION)
     assert_etcd_boundaries()
