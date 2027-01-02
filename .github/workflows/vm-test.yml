@@ -19,6 +19,10 @@ on:
         description: Override csfx-prev with the latest release and skip the test when there is none
         type: boolean
         default: false
+      release-kernel:
+        description: Import the kernel built by the kernel workflow of the same run
+        type: boolean
+        default: false
       require-kvm:
         type: boolean
         default: true
@@ -75,7 +79,7 @@ jobs:
           use-flakehub: false
 
       - uses: ./.github/actions/import-kernel
-        if: steps.run.outputs.enabled == 'true'
+        if: steps.run.outputs.enabled == 'true' && inputs.release-kernel
         with:
           system: ${{ inputs.system }}
 

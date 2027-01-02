@@ -1,7 +1,7 @@
-{ pkgs, previous, current }:
+{ pkgs, previous, current, stockKernel ? false }:
 
 let
-  testNode = import ./lib/test-node.nix;
+  testNode = import ./lib/test-node.nix { inherit stockKernel; };
 
   upgradeScript = testNode.checks + ''
 

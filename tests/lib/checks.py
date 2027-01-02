@@ -115,7 +115,8 @@ def assert_node_healthy():
     looping = restarting_units()
     assert not looping, f"units restart in a loop: {looping}"
     assert_no_failed_units()
-    assert_kernel_locked_down()
+    if not STOCK_KERNEL:
+        assert_kernel_locked_down()
     assert_openbao_material()
     machine.succeed(PKI_ISOLATION)
     assert_etcd_boundaries()

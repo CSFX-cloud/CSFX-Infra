@@ -87,6 +87,7 @@ jobs:
     with:
       ref: ${{ needs.lint.outputs.sha }}
       check: upgrade-n1-to-n
+      release-kernel: true
       previous-release: true
 
   fresh-install-gate:
@@ -99,6 +100,7 @@ jobs:
     with:
       ref: ${{ needs.lint.outputs.sha }}
       check: fresh-install
+      release-kernel: true
 
   build:
     name: ISO ${{ matrix.config }} (${{ matrix.arch }})

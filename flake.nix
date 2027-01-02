@@ -143,9 +143,22 @@
           current = self.nixosConfigurations.csfx-node;
         };
 
+        upgrade-n1-to-n-stock-kernel = import ./tests/upgrade.nix {
+          inherit pkgs;
+          previous = csfx-prev.nixosConfigurations.csfx-node;
+          current = self.nixosConfigurations.csfx-node;
+          stockKernel = true;
+        };
+
         fresh-install = import ./tests/fresh-install.nix {
           inherit pkgs;
           node = self.nixosConfigurations.csfx-node;
+        };
+
+        fresh-install-stock-kernel = import ./tests/fresh-install.nix {
+          inherit pkgs;
+          node = self.nixosConfigurations.csfx-node;
+          stockKernel = true;
         };
       };
 

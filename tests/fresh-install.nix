@@ -1,7 +1,7 @@
-{ pkgs, node }:
+{ pkgs, node, stockKernel ? false }:
 
 let
-  testNode = import ./lib/test-node.nix;
+  testNode = import ./lib/test-node.nix { inherit stockKernel; };
 in
 pkgs.testers.runNixOSTest {
   name = "csfx-fresh-install";

@@ -1,3 +1,5 @@
+{ stockKernel ? false }:
+
 {
   modulesOf = system: system._module.args.modules;
   versionsOf = system: system._module.specialArgs.versions;
@@ -23,10 +25,13 @@
       useEFIBoot = true;
     };
 
-    boot.loader = {
-      grub.enable = lib.mkForce false;
-      systemd-boot.enable = lib.mkForce true;
-      efi.canTouchEfiVariables = lib.mkForce true;
+    boot = {
+      kernelPatches = lib.mkIf stockKernel (lib.mkForce [ ]);
+      loader = {
+        grub.enable = lib.mkForce false;
+        systemd-boot.enable = lib.mkForce true;
+        efi.canTouchEfiVariables = lib.mkForce true;
+      };
     };
 
     services = {
@@ -38,5 +43,7 @@
     };
   };
 
-  checks = builtins.readFile ./checks.py;
+  checks = ''
+    STOCK_KERNEL = ${if stockKernel then "True" else "False"}
+  '' + builtins.readFile ./checks.py;
 }

@@ -8,25 +8,18 @@ permissions:
   pull-requests: write
 
 jobs:
-  kernel:
-    uses: ./.github/workflows/kernel.yml
-    with:
-      ref: ${{ github.event.pull_request.head.sha }}
-
   upgrade-test:
-    needs: kernel
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
-      check: upgrade-n1-to-n
+      check: upgrade-n1-to-n-stock-kernel
       previous-release: true
 
   fresh-install:
-    needs: kernel
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
-      check: fresh-install
+      check: fresh-install-stock-kernel
 
   nix-check:
     name: Nix flake check
