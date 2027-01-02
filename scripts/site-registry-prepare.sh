@@ -3,7 +3,7 @@ set -euo pipefail
 
 CP_ENV_FILE="${CP_ENV_FILE:-/etc/csfx/cp.env}"
 SITE_ENV_FILE="${SITE_ENV_FILE:-/run/csfx-site/site.env}"
-REGISTRY_PORT="${REGISTRY_PORT:-5060}"
+REGISTRY_PORT="${REGISTRY_PORT:-5061}"
 REGISTRY_SERVICE="${REGISTRY_SERVICE:-csfx-site-registry}"
 STORAGE_MODE="${STORAGE_MODE:-garage}"
 BUCKET="${BUCKET:-csfx-site-images}"
@@ -102,7 +102,8 @@ render_config() {
           storage: ({rootDirectory: $state, dedupe: false, gc: true, gcDelay: $gc, gcInterval: $gc,
                      retention: {policies: [{repositories: ["**"], deleteReferrers: false, deleteUntagged: true}]}}
                     + (if $driver == null then {} else {storageDriver: $driver} end)),
-          http: {address: "0.0.0.0", port: $port,
+          http: {address: "127.0.0.1", port: $port,
+                 compat: ["docker2s2"],
                  auth: {bearer: {realm: $realm, service: $service, cert: $cert}}},
           log: {level: "info"}}' >"$RUNTIME_DIR/config.json"
 }

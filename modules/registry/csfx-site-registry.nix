@@ -16,8 +16,8 @@ in
 
     port = lib.mkOption {
       type = lib.types.port;
-      default = 5060;
-      description = "Port for the site registry HTTP server";
+      default = 5061;
+      description = "Loopback port of the site registry, the api gateway serves it over TLS on port 5060";
     };
 
     storage = lib.mkOption {
@@ -70,7 +70,5 @@ in
         StateDirectory = "csfx-site-registry";
       };
     };
-
-    networking.firewall.allowedTCPPorts = [ cfg.port ];
   };
 }

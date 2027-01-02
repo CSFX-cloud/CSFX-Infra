@@ -40,7 +40,7 @@ let
 
     cat > ${file} <<EOF
     CSFX_SITE_BUILDER_IMAGE=${siteBuilderImage}
-    CSFX_SITE_CALLBACK_URL=http://$ip:${toString ports.builder}
+    CSFX_SITE_CALLBACK_URL=https://$ip:${toString ports.gateway}/api
     CSFX_SITE_REGISTRY=$ip:${toString ports.registry}
     CSFX_REGISTRY_MIRROR=$ip:${toString ports.mirror}
     CSFX_SITE_EDGE_URL=http://$edge_host:${toString ports.edge}
