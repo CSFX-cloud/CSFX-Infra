@@ -108,6 +108,7 @@ let
 
   siteEnvFile = "/run/csfx-site/site.env";
   clusterEnvPath = "/etc/csfx/cluster.env";
+  gatewayPort = 8000;
   siteBuilderPort = 8007;
   hasDashboard = cfg.dashboard.assets != null;
   dashboardPort = 3000;
@@ -119,6 +120,7 @@ let
   siteEdgePort = 8010;
   functionInvokerPort = 8011;
   siteRegistryPort = 5060;
+  siteRegistry = lib.attrByPath [ "services" "csfx-site-registry" ] { enable = false; } config;
   mirrorPort = 5050;
 
   advertiseInterface = lib.attrByPath [ "services" "csfx-agent" "advertiseInterface" ] null config;
@@ -128,7 +130,7 @@ let
     siteBuilderImage = versions.siteBuilderImage or "";
     file = siteEnvFile;
     ports = {
-      builder = siteBuilderPort;
+      gateway = gatewayPort;
       registry = siteRegistryPort;
       mirror = mirrorPort;
       edge = siteEdgePort;
@@ -345,7 +347,7 @@ in
       message = "services.csfx-cp requires services.csfx-openbao, it holds the cluster pki";
     }];
 
-    networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteBuilderPort siteEdgePort functionInvokerPort ];
+    networking.firewall.allowedTCPPorts = lib.mkIf hasSiteBuilder [ siteRegistryPort siteEdgePort functionInvokerPort ];
 
     services = {
       patroni = {
@@ -512,6 +514,8 @@ in
             CSFX_POSTGRES_IMAGES = lib.concatStringsSep "," (lib.mapAttrsToList (version: image: "${version}=${image}") cfg.postgres.nodeImages);
           } // lib.optionalAttrs hasSiteBuilder {
             SITE_BUILDER_URL = "http://localhost:${toString siteBuilderPort}";
+          } // lib.optionalAttrs siteRegistry.enable {
+            CSFX_SITE_REGISTRY_UPSTREAM = "127.0.0.1:${toString siteRegistry.port}";
           } // lib.optionalAttrs hasDashboard { APP_URL = dashboardUrl; };
         };
 
@@ -640,7 +644,6 @@ in
             SCHEDULER_SERVICE_URL = "http://localhost:8002";
             SITE_BUILDER_PORT = toString siteBuilderPort;
             SITE_EDGE_PORT = toString siteEdgePort;
-            CSFX_SITE_REGISTRY_INSECURE = "1";
           };
           envFiles = [ siteEnvFile ];
           extraServiceConfig.MemoryMax = "2G";
