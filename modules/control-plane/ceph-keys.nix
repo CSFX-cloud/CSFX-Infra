@@ -56,6 +56,10 @@ let
       [[ "$1" =~ ^[0-9]{1,6}$ ]] || refuse "invalid osd id"
     }
 
+    host_range() {
+      [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || refuse "invalid host address"
+    }
+
     pool_rules() {
       local names pool rule
       names=$(issuer osd pool ls) || return 1
@@ -133,6 +137,25 @@ let
         issuer osd down "$agent" > /dev/null 2>&1 || true
         issuer osd purge "$agent" --yes-i-really-mean-it > /dev/null 2>&1 || refuse "osd purge failed"
         echo "[INFO] ceph osd purged osd=$agent" >&2
+        exit 0
+        ;;
+      host-fence)
+        ${lib.optionalString external ''refuse "host addresses of an external ceph cluster are unknown"''}
+        host_range "$agent"
+        issuer osd blocklist range add "$agent/32" > /dev/null 2>&1 || refuse "host fence failed"
+        echo "[INFO] ceph host fenced address=$agent" >&2
+        exit 0
+        ;;
+      host-unfence)
+        host_range "$agent"
+        issuer osd blocklist range rm "$agent/32" > /dev/null 2>&1 || refuse "host unfence failed"
+        echo "[INFO] ceph host fence lifted address=$agent" >&2
+        exit 0
+        ;;
+      host-fences)
+        ${lib.optionalString external "exit 0"}
+        fences=$(issuer osd blocklist ls 2> /dev/null) || refuse "blocklist unavailable"
+        ${pkgs.gnused}/bin/sed -n 's/^cidr:\([0-9.]*\):0\/32 .*/\1/p' <<< "$fences"
         exit 0
         ;;
       mon-remove)
