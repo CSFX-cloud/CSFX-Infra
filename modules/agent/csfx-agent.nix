@@ -238,6 +238,7 @@ in
       "wireguard"
       "bridge"
       "rbd"
+      "cbc"
       "nf_tables"
       "nft_ct"
       "nft_nat"
@@ -247,6 +248,8 @@ in
       "nft_reject_inet"
       "nft_reject_ipv4"
       "nft_reject_bridge"
+      "nft_numgen"
+      "nft_fib_inet"
     ]
     ++ lib.optionals (cfg.enableFirecracker || cfg.enableQemu) [ "kvm" "kvm-intel" "kvm-amd" "tun" "vhost_net" ];
 
