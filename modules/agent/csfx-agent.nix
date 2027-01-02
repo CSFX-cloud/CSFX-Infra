@@ -524,7 +524,7 @@ in
           description = "Remove ssh trust that the cluster no longer renews";
           serviceConfig = {
             Type = "oneshot";
-            ExecStart = "${pkgs.findutils}/bin/find ${sshTrustDir} \\( -name user-ca.pub -o -name sudo-keys \\) -mmin +${toString sshTrustMaxAgeMinutes} -print -delete";
+            ExecStart = "${pkgs.findutils}/bin/find ${sshTrustDir} ( -name user-ca.pub -o -name sudo-keys ) -mmin +${toString sshTrustMaxAgeMinutes} -print -delete";
             ReadWritePaths = [ sshTrustDir ];
             CapabilityBoundingSet = "";
             NoNewPrivileges = true;
