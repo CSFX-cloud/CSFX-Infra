@@ -1,0 +1,62 @@
+name: Kernel
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    name: Kernel ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: csfx-node
+            system: x86_64-linux
+            runner: ubuntu-latest
+          - config: csfx-node-arm64
+            system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
+        with:
+          tool-cache: true
+          large-packages: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Resolve kernel
+        id: kernel
+        run: |
+          OUT=$(nix eval --raw ".#nixosConfigurations.${{ matrix.config }}.config.boot.kernelPackages.kernel.outPath")
+          echo "name=$(basename "$OUT")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kernel-cache
+          key: kernel-${{ matrix.system }}-${{ steps.kernel.outputs.name }}
+
+      - name: Provide kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/provide-kernel.sh "${{ matrix.config }}" "${{ matrix.system }}" "$PWD/kernel-cache"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kernel-${{ matrix.system }}
+          path: kernel-cache
+          retention-days: 1

@@ -1,0 +1,19 @@
+name: Import kernel
+description: Import the kernel built by the kernel workflow of the same run into the nix store
+
+inputs:
+  system:
+    required: true
+    description: Nix system of the kernel
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: kernel-${{ inputs.system }}
+        path: ${{ runner.temp }}/kernel-cache
+
+    - name: Import kernel
+      shell: bash
+      run: nix copy --all --no-check-sigs --from "file://${{ runner.temp }}/kernel-cache"

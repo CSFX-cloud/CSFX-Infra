@@ -70,9 +70,16 @@ jobs:
       - name: Check flake evaluation
         run: nix flake check --no-build
 
+  kernel:
+    name: Kernel
+    needs: lint
+    uses: ./.github/workflows/kernel.yml
+    with:
+      ref: ${{ needs.lint.outputs.sha }}
+
   upgrade-gate:
     name: Upgrade gate
-    needs: lint
+    needs: [lint, kernel]
     permissions:
       contents: read
       pull-requests: write
@@ -84,7 +91,7 @@ jobs:
 
   fresh-install-gate:
     name: Fresh install gate
-    needs: lint
+    needs: [lint, kernel]
     permissions:
       contents: read
       pull-requests: write
@@ -95,7 +102,7 @@ jobs:
 
   build:
     name: ISO ${{ matrix.config }} (${{ matrix.arch }})
-    needs: [lint, check]
+    needs: [lint, check, kernel]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -103,9 +110,11 @@ jobs:
         include:
           - config: csfx-node-iso
             arch: amd64
+            system: x86_64-linux
             runner: ubuntu-latest
           - config: csfx-node-iso-arm64
             arch: arm64
+            system: aarch64-linux
             runner: ubuntu-24.04-arm
 
     steps:
@@ -118,6 +127,10 @@ jobs:
           nix_path: nixpkgs=channel:nixos-24.11
           extra_nix_config: |
             experimental-features = nix-command flakes
+
+      - uses: ./.github/actions/import-kernel
+        with:
+          system: ${{ matrix.system }}
 
       - name: Build ISO
         run: |
@@ -142,7 +155,7 @@ jobs:
 
   closure:
     name: Closure ${{ matrix.system }}
-    needs: [lint, check]
+    needs: [lint, check, kernel]
     runs-on: ${{ matrix.runner }}
     environment: release
     strategy:
@@ -165,6 +178,10 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+
+      - uses: ./.github/actions/import-kernel
+        with:
+          system: ${{ matrix.system }}
 
       - name: Build, sign and bundle closure
         env:

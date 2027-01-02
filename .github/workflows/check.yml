@@ -8,7 +8,13 @@ permissions:
   pull-requests: write
 
 jobs:
+  kernel:
+    uses: ./.github/workflows/kernel.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+
   upgrade-test:
+    needs: kernel
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
@@ -16,6 +22,7 @@ jobs:
       previous-release: true
 
   fresh-install:
+    needs: kernel
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}

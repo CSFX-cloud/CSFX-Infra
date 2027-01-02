@@ -74,6 +74,11 @@ jobs:
         with:
           use-flakehub: false
 
+      - uses: ./.github/actions/import-kernel
+        if: steps.run.outputs.enabled == 'true'
+        with:
+          system: ${{ inputs.system }}
+
       - name: Check KVM
         if: steps.run.outputs.enabled == 'true'
         run: |
