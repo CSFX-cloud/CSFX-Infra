@@ -10,6 +10,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = testNode.modulesOf node ++ [ testNode.host ];
     _module.args.versions = testNode.versionsOf node;
+    virtualisation.tpm.enable = true;
   };
 
   testScript = testNode.checks + ''
