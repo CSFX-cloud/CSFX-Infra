@@ -103,6 +103,7 @@ render_config() {
                      retention: {policies: [{repositories: ["**"], deleteReferrers: false, deleteUntagged: true}]}}
                     + (if $driver == null then {} else {storageDriver: $driver} end)),
           http: {address: "0.0.0.0", port: $port,
+                 compat: ["docker2s2"],
                  auth: {bearer: {realm: $realm, service: $service, cert: $cert}}},
           log: {level: "info"}}' >"$RUNTIME_DIR/config.json"
 }
