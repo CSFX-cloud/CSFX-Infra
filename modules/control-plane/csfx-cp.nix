@@ -234,9 +234,9 @@ in
 
     postgres.nodeImages = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
-      default = { };
+      default = versions.postgresNodeImages or { };
       example = lib.literalExpression ''{ "17" = "ghcr.io/csfx-cloud/csfx-postgres-node:1.0.0-pg17"; }'';
-      description = "PostgreSQL node images offered for managed databases, keyed by major version. Database creation is refused while empty.";
+      description = "PostgreSQL node images offered for managed databases, keyed by major version. Defaults to the images pinned in versions.nix by the release. Database creation is refused while empty.";
     };
 
     schedulerStrategy = lib.mkOption {
