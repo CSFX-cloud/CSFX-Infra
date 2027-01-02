@@ -9,6 +9,7 @@ let
   managerKeyring = "${directory}/volume-manager.keyring";
   socket = "/run/csfx-ceph-keys.sock";
   group = "csfx-ceph-keys";
+  zoneRule = "csfx-zone";
   issuerKeyring =
     if cfg.ceph.keyringPath != null then toString cfg.ceph.keyringPath
     else "/etc/ceph/ceph.client.admin.keyring";
@@ -55,6 +56,25 @@ let
       [[ "$1" =~ ^[0-9]{1,6}$ ]] || refuse "invalid osd id"
     }
 
+    pool_rules() {
+      local names pool rule
+      names=$(issuer osd pool ls) || return 1
+      for pool in $names; do
+        rule=$(issuer osd pool get "$pool" crush_rule) || return 1
+        printf '%s %s\n' "$pool" "''${rule#crush_rule: }"
+      done
+    }
+
+    switch_pools() {
+      local current pool rule
+      current=$(pool_rules) || refuse "pool rules unavailable"
+      while read -r pool rule; do
+        [ -n "$pool" ] && [ "$rule" != "$1" ] || continue
+        issuer osd pool set "$pool" crush_rule "$1" > /dev/null 2>&1 || refuse "pool rule change failed"
+        echo "[INFO] ceph pool rule changed pool=$pool rule=$1" >&2
+      done <<< "$current"
+    }
+
     case "$verb" in
       fsid)
         fsid=$(${pkgs.gnused}/bin/sed -n 's/^CEPH_FSID=//p' ${cephEnv} 2> /dev/null || true)
@@ -65,6 +85,30 @@ let
       status) issuer status --format json || refuse "status unavailable"; exit 0 ;;
       mon-ls) issuer mon dump --format json || refuse "mon dump failed"; exit 0 ;;
       osd-ls) issuer osd ls --format json || refuse "osd ls failed"; exit 0 ;;
+      osd-tree) issuer osd df tree --format json || refuse "osd tree failed"; exit 0 ;;
+      host-zone)
+        [[ "$agent" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || refuse "invalid host name"
+        [[ "$pools" =~ ^${zoneRule}-[a-z0-9-]{1,63}$ ]] || refuse "invalid zone name"
+        issuer osd crush move "$agent" "zone=$pools" root=default > /dev/null 2>&1 || refuse "host move failed"
+        echo "[INFO] ceph host moved host=$agent zone=$pools" >&2
+        exit 0
+        ;;
+      pool-rules)
+        current=$(pool_rules) || refuse "pool rules unavailable"
+        [ -z "$current" ] || printf '%s\n' "$current" | ${pkgs.coreutils}/bin/cut -d' ' -f2
+        exit 0
+        ;;
+      pool-domain)
+        case "$agent" in
+          zone)
+            issuer osd crush rule create-replicated ${zoneRule} default zone > /dev/null 2>&1 || refuse "zone rule creation failed"
+            switch_pools ${zoneRule}
+            ;;
+          host) switch_pools replicated_rule ;;
+          *) refuse "invalid failure domain" ;;
+        esac
+        exit 0
+        ;;
       osd-new)
         [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || refuse "invalid osd uuid"
         [[ "$pools" =~ ^[A-Za-z0-9+/=]{40}$ ]] || refuse "invalid osd key"
