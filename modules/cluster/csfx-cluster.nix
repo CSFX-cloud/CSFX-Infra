@@ -355,6 +355,10 @@ let
     mastersFile = meshMastersFile;
   };
 
+  tpmEnvironment = lib.optionalAttrs (config.services.csfx-agent.tpmTcti != null) {
+    TPM2TOOLS_TCTI = config.services.csfx-agent.tpmTcti;
+  };
+
   clusterUnit = {
     unitConfig.ConditionPathExists = cp.controlPlaneConditions;
   };
@@ -610,8 +614,10 @@ in
           description = "CSFX floating address sync";
           after = [ "network-online.target" "csfx-agent.service" ];
           wants = [ "network-online.target" ];
-          path = [ pkgs.systemd ];
-          environment.CSFX_GATEWAY_URL = config.services.csfx-agent.gatewayUrl;
+          path = [ pkgs.systemd pkgs.tpm2-tools ];
+          environment = tpmEnvironment // {
+            CSFX_GATEWAY_URL = config.services.csfx-agent.gatewayUrl;
+          };
           serviceConfig = {
             Type = "oneshot";
             User = "root";
@@ -624,7 +630,8 @@ in
           wantedBy = [ "multi-user.target" ];
           after = [ "network-online.target" "csfx-agent.service" ];
           wants = [ "network-online.target" "csfx-agent.service" ];
-          path = [ pkgs.coreutils pkgs.systemd ];
+          path = [ pkgs.coreutils pkgs.systemd pkgs.tpm2-tools ];
+          environment = tpmEnvironment;
           unitConfig = {
             ConditionPathExists = [
               "|${cp.masterJoinPendingMarker}"

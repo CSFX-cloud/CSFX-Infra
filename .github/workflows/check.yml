@@ -12,14 +12,14 @@ jobs:
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
-      check: upgrade-n1-to-n
+      check: upgrade-n1-to-n-stock-kernel
       previous-release: true
 
   fresh-install:
     uses: ./.github/workflows/vm-test.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
-      check: fresh-install
+      check: fresh-install-stock-kernel
 
   nix-check:
     name: Nix flake check
